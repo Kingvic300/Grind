@@ -106,13 +106,15 @@ export function DeadlineTag({ closing, now }: { closing: Closing | null; now: nu
   );
 }
 
-export function Badges({ h, match, viewed }: { h: Listing; match: boolean; viewed: boolean }) {
+/** Only what sets a listing apart. Most are Web2 hackathons, so those get no badge. */
+export function Badges({ h, match, viewed, source = false }: { h: Listing; match: boolean; viewed: boolean; source?: boolean }) {
   const web3 = h.categories.includes('web3');
+  if (!source && !web3 && !match && !viewed && h.kind !== 'bounty') return null;
   return (
     <span className="listing-badges">
-      <span className={`source source-${h.source}`}>{SOURCE_LABEL[h.source]}</span>
+      {source && <span className={`source source-${h.source}`}>{SOURCE_LABEL[h.source]}</span>}
       {h.kind === 'bounty' && <span className="kind kind-bounty">Bounty</span>}
-      <span className={`kind kind-${web3 ? 'web3' : 'web2'}`}>{web3 ? 'Web3' : 'Web2'}</span>
+      {web3 && <span className="kind kind-web3">Web3</span>}
       {match && <span className="kind kind-match">Matches you</span>}
       {viewed && <span className="kind kind-viewed">Viewed</span>}
     </span>
@@ -122,8 +124,21 @@ export function Badges({ h, match, viewed }: { h: Listing; match: boolean; viewe
 export function ListingImage({ h }: { h: Listing }) {
   // Some sources serve broken or blocked images. Show the initial instead of an empty box.
   const [broken, setBroken] = useState(false);
+  // Banners and wordmarks lose their ends when cropped to a square, so those are fitted whole.
+  const [fit, setFit] = useState(false);
   return h.imageUrl && !broken ? (
-    <img src={h.imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
+    <img
+      src={h.imageUrl}
+      alt=""
+      className={fit ? 'is-fit' : undefined}
+      loading="lazy"
+      referrerPolicy="no-referrer"
+      onLoad={(e) => {
+        const { naturalWidth: w, naturalHeight: height } = e.currentTarget;
+        setFit(w > height * 1.2 || height > w * 1.2);
+      }}
+      onError={() => setBroken(true)}
+    />
   ) : (
     <span className="listing-img-empty" aria-hidden="true">{h.name.slice(0, 1)}</span>
   );

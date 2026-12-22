@@ -96,7 +96,7 @@ h1, h2, h3 { font-family: var(--font-display); letter-spacing: -0.025em; line-he
 .field { display: grid; gap: 6px; min-width: 0; }
 .field > span { font-size: 14px; font-weight: 600; }
 .field small, .hint { font-size: 13px; color: var(--muted); }
-.field input, .field select, .field textarea, .search input, .sort select {
+.field input, .field select, .field textarea, .search input, .sort select, .discover-bar select {
   width: 100%; min-width: 0; background: var(--surface); border: 1px solid var(--line-strong);
   border-radius: 10px; padding: 9px 12px; font-size: 15px;
 }

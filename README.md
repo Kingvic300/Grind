@@ -59,12 +59,17 @@ need a shared bus such as Postgres `LISTEN/NOTIFY`.
 
 ## Discover
 
-The Discover page lists open and upcoming hackathons from Devpost, DoraHacks, Devfolio and
-MLH, and adds any of them to the list you are viewing in one click. The API fetches them
+The Discover page lists open and upcoming hackathons from Devpost, DoraHacks, Devfolio,
+MLH, Unstop, Luma, Zindi and other sites, and adds any of them to the list you are viewing in one click. The API fetches them
 server side (`GET /api/discover`, login required) and caches the result for 30 minutes.
 None of these sites offer an official public API: Grind reads the endpoints their own pages
 use (and the schema.org markup on MLH's events page), so a site change can break one
 source. A broken source shows a notice and the others still load.
+
+Render's free plan sleeps after 15 quiet minutes, which stops the refresh and the reminder
+emails. `.github/workflows/keep-fresh.yml` calls `GET /api/health` every 10 minutes to keep the
+API awake, and fails when the listings are over an hour old. GitHub pauses scheduled workflows
+after 60 days without a commit; turn it back on from the Actions tab.
 
 ## Goals
 

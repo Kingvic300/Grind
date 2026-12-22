@@ -1,4 +1,5 @@
 import { classify, formatFromText } from './classify';
+import { regionOf } from './region';
 import { clean, get, type Listing, type RawListing } from './sources';
 
 /** Long enough for the full text in the details dialog, short enough to keep the list response small. */
@@ -104,6 +105,8 @@ async function describe(h: RawListing): Promise<string> {
     case 'hackclub':
     case 'ethglobal':
     case 'superteam':
+    case 'zindi':
+    case 'luma':
       return plain(metaDescription(await pageText(h.url)));
     default:
       return '';
@@ -123,23 +126,50 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promis
   return out;
 }
 
+/** Luma limits how fast its pages may be read, so each refresh opens a few, one at a time. */
+const LUMA_PAGES = 20;
+const LUMA_GAP_MS = 700;
+
+function lumaPacer() {
+  let left = LUMA_PAGES;
+  let queue: Promise<unknown> = Promise.resolve();
+  /** The description, or undefined to try again at the next refresh. */
+  return (h: RawListing): Promise<string | undefined> => {
+    if (left <= 0) return Promise.resolve(undefined);
+    left--;
+    const turn = queue.then(async () => {
+      if (left < 0) return undefined;
+      await new Promise((r) => setTimeout(r, LUMA_GAP_MS));
+      return describe(h);
+    }).catch(() => {
+      // Most likely the limit. Leave Luma alone until the next refresh.
+      left = -1;
+      return undefined;
+    });
+    queue = turn;
+    return turn;
+  };
+}
+
 /**
  * Adds a description, categories and tech stack to each listing. Descriptions are kept in
  * `known` between refreshes, so each event page is fetched once, not every 30 minutes.
  */
 export async function enrich(raw: RawListing[], known: Map<string, string>): Promise<Listing[]> {
+  const describeLuma = lumaPacer();
   return mapLimit(raw, CONCURRENCY, async (h) => {
-    let text = known.get(h.id);
-    if (text === undefined) {
-      text = await describe(h).catch(() => '');
-      known.set(h.id, text);
+    let text = known.get(h.id) ?? '';
+    if (!known.has(h.id)) {
+      const found = h.source === 'luma' ? await describeLuma(h) : await describe(h).catch(() => '');
+      if (found !== undefined) known.set(h.id, found);
+      text = found ?? '';
     }
-    const { inlineDescription: _inline, ...rest } = h;
+    const { inlineDescription: _inline, country, timeZone, ...rest } = h;
     const haystack = [h.name, h.organizer, ...h.tags, text.slice(0, CLASSIFY_CHARS)].filter(Boolean).join(' . ');
     const { categories, stack } = classify(haystack);
     const short = text.length > DESCRIPTION_CHARS ? `${text.slice(0, DESCRIPTION_CHARS).replace(/\s+\S*$/, '')}…` : text;
     const format = formatFromText([h.name, ...h.tags, text.slice(0, CLASSIFY_CHARS)].join(' . '), h.format);
     // Not `clean`, which would fold the line breaks into spaces.
-    return { ...rest, kind: h.kind ?? 'hackathon', format, description: short.trim() || null, categories, stack };
+    return { ...rest, kind: h.kind ?? 'hackathon', region: regionOf(country, h.location, timeZone), format, description: short.trim() || null, categories, stack };
   });
 }

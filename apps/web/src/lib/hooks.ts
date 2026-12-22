@@ -203,8 +203,24 @@ export function useDeleteHackathon() {
 /** Open and upcoming hackathons from public sites, plus Superteam Earn bounties. */
 const discoverQuery = { queryKey: ['discover'], queryFn: () => api<DiscoverResult>('/discover'), staleTime: 10 * 60_000 };
 
+/** The API refreshes every 30 minutes. Anything older is the copy it saved before it went to sleep. */
+const isOutdated = (result: DiscoverResult) => Date.now() - Date.parse(result.fetchedAt) > 40 * 60_000;
+/** A refresh takes about half a minute, so give up the quick checks after two. */
+const QUICK_CHECKS = 12;
+
+/**
+ * A sleeping API answers with its saved copy first and refreshes in the background. Ask again
+ * until the fresh result is there, which costs an empty 304 each time.
+ */
 export function useDiscover() {
-  return useQuery(discoverQuery);
+  const query = useQuery({
+    ...discoverQuery,
+    refetchInterval: ({ state }) => {
+      if (!state.data || !isOutdated(state.data)) return false;
+      return state.dataUpdateCount < QUICK_CHECKS ? 10_000 : 5 * 60_000;
+    },
+  });
+  return { ...query, outdated: Boolean(query.data && isOutdated(query.data)) };
 }
 
 /** Reads a hackathon's details from a pasted link, to fill the Add hackathon form. */

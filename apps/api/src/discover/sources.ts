@@ -6,7 +6,8 @@
 
 export type Source =
   | 'devpost' | 'dorahacks' | 'devfolio' | 'mlh'
-  | 'superteam' | 'ethglobal' | 'taikai' | 'unstop' | 'hackerearth' | 'hackclub' | 'linkedin';
+  | 'superteam' | 'ethglobal' | 'taikai' | 'unstop' | 'hackerearth' | 'hackclub'
+  | 'luma' | 'zindi' | 'linkedin';
 /** A bounty is a paid task with a deadline, not an event. Superteam Earn lists both. */
 export type ListingKind = 'hackathon' | 'bounty';
 export type ListingFormat = 'ONLINE' | 'IN_PERSON' | 'HYBRID';
@@ -15,6 +16,8 @@ export type Listing = {
   id: string;
   source: Source;
   kind: ListingKind;
+  /** Null when the place is unknown, or there is none. */
+  region: Region | null;
   name: string;
   organizer: string | null;
   url: string;
@@ -37,15 +40,21 @@ export type Listing = {
 };
 
 /** A listing straight from a site, before descriptions and tags are added. */
-export type RawListing = Omit<Listing, 'description' | 'categories' | 'stack' | 'kind'> & {
+export type RawListing = Omit<Listing, 'description' | 'categories' | 'stack' | 'kind' | 'region'> & {
+  /** Set for in-person events, to tell the region when the place is missing. */
+  timeZone?: string | null;
   /** Leave out for hackathons. */
   kind?: ListingKind;
+  /** Name or ISO code, when the site gives the country on its own. */
+  country?: string | null;
   /** Description the list endpoint already gave, so no page fetch is needed. */
   inlineDescription?: string | null;
 };
 
 import type { Category } from './classify';
+import type { Region } from './region';
 import { fetchLinkedIn, linkedInEnabled } from './linkedin';
+import { fetchLuma } from './luma';
 
 const TIMEOUT_MS = 12_000;
 const HEADERS = {
@@ -250,6 +259,7 @@ export function devfolioListing(h: DevfolioItem): RawListing {
   return {
     id: `devfolio:${h.uuid}`,
     source: 'devfolio',
+    country: h.country,
     name: h.name,
     organizer: null,
     url: `https://${h.slug}.devfolio.co/`,
@@ -625,6 +635,7 @@ export function unstopListing(h: UnstopItem): RawListing {
   return {
     id: `unstop:${h.id}`,
     source: 'unstop',
+    country: place?.country?.name,
     name: h.title.trim(),
     organizer: clean(h.organisation?.name),
     url: h.seo_url ?? `https://unstop.com/o/${h.id}`,
@@ -723,6 +734,7 @@ export async function fetchHackClub(): Promise<RawListing[]> {
     .map((h) => ({
       id: `hackclub:${h.id}`,
       source: 'hackclub' as const,
+      country: h.country,
       name: h.name.trim(),
       organizer: 'High school hackathon',
       url: https(h.website)!,
@@ -738,6 +750,48 @@ export async function fetchHackClub(): Promise<RawListing[]> {
     }));
 }
 
+// ---------- Zindi ----------
+
+export type ZindiItem = {
+  id: string;
+  title: string;
+  kind?: string;
+  open?: boolean;
+  start_time?: string | null;
+  end_time?: string | null;
+  reward?: string | null;
+  image?: string | null;
+  secret_code_required?: boolean;
+  is_beginner_friendly?: boolean;
+};
+
+export function zindiListing(h: ZindiItem): RawListing {
+  const reward = clean(h.reward);
+  return {
+    id: `zindi:${h.id}`,
+    source: 'zindi',
+    name: h.title.trim(),
+    organizer: null,
+    url: `https://zindi.africa/competitions/${encodeURIComponent(h.id)}`,
+    format: 'ONLINE',
+    location: null,
+    startDate: dateOnly(h.start_time),
+    endDate: dateOnly(h.end_time),
+    registrationDeadline: null,
+    submissionDeadline: iso(h.end_time),
+    prize: reward && /\d/.test(reward) ? `${reward.replace(/(\d) (?=\d{3})/g, '$1,')} in prizes` : reward,
+    tags: ['Machine learning', ...(h.is_beginner_friendly ? ['Beginner friendly'] : [])],
+    imageUrl: https(h.image),
+  };
+}
+
+/** Online data science challenges from Zindi, Africa's largest community for them. */
+export async function fetchZindi(): Promise<RawListing[]> {
+  const res = await get('https://api.zindi.africa/v1/competitions?page=0&per_page=50');
+  const { data } = (await res.json()) as { data?: ZindiItem[] };
+  return (data ?? []).filter((h) => h.open && h.title && h.kind === 'competition' && !h.secret_code_required).map(zindiListing);
+}
+
 /** `enabled` is left out for sources that always run. A disabled source is skipped and not reported. */
 export const SOURCES: Record<Source, { label: string; fetch: () => Promise<RawListing[]>; enabled?: () => boolean }> = {
   devpost: { label: 'Devpost', fetch: fetchDevpost },
@@ -750,7 +804,9 @@ export const SOURCES: Record<Source, { label: string; fetch: () => Promise<RawLi
   unstop: { label: 'Unstop', fetch: fetchUnstop },
   hackerearth: { label: 'HackerEarth', fetch: fetchHackerEarth },
   hackclub: { label: 'Hack Club', fetch: fetchHackClub },
-  // Arrow functions, because linkedin.ts imports this file and may not have loaded yet here.
+  zindi: { label: 'Zindi', fetch: fetchZindi },
+  // Arrow functions, because luma.ts and linkedin.ts import this file and may not have loaded yet here.
+  luma: { label: 'Luma', fetch: () => fetchLuma() },
   // Off until TAVILY_API_KEY is set.
   linkedin: { label: 'LinkedIn', fetch: () => fetchLinkedIn(), enabled: () => linkedInEnabled() },
 };

@@ -191,6 +191,30 @@ export function ListingDetailPage() {
   const left = closing ? closing.at - now : 0;
   const tone = left <= 3 * DAY ? 'hot' : left <= 14 * DAY ? 'warm' : 'calm';
 
+  const hasTags = topics.length > 0 || h.stack.length > 0 || tags.length > 0;
+  // Beside the description, or in its place when the site gives none.
+  const facts = (
+    <div className="panel">
+      <dl className="listing-facts">
+        <div>
+          <dt>Format</dt>
+          <dd>{FORMAT_LABEL[h.format]}</dd>
+        </div>
+        {deadlines.map((d) => (
+          <div key={d.label}>
+            <dt>{d.label}</dt>
+            <dd>{formatMoment(d.at)}</dd>
+          </div>
+        ))}
+        <div>
+          <dt>Listed on</dt>
+          <dd>{SOURCE_LABEL[h.source]}{h.kind === 'bounty' ? ' (bounty)' : ''}</dd>
+        </div>
+      </dl>
+      <p className="hint lp-updated">Updated {formatMoment(discover.data.fetchedAt)}. {h.description ? 'Check the event page before you commit.' : `${SOURCE_LABEL[h.source]} does not share a description with Grind, so open the site for the full brief.`}</p>
+    </div>
+  );
+
   return (
     <article className="listing-page">
       <BackLink />
@@ -199,7 +223,7 @@ export function ListingDetailPage() {
         <div className="lp-hero-top">
           <span className="lp-logo"><ListingImage h={h} /></span>
           <div className="lp-head">
-            <Badges h={h} match={Boolean(interests && matchesInterests(h, interests))} viewed={false} />
+            <Badges h={h} match={Boolean(interests && matchesInterests(h, interests))} viewed={false} source />
             <h1>{h.name}</h1>
             {h.organizer && <p className="lp-org">{h.organizer}</p>}
           </div>
@@ -238,38 +262,18 @@ export function ListingDetailPage() {
             {error && <p className="form-error" role="alert">{error}</p>}
           </div>
 
-          <div className="panel">
-            <dl className="listing-facts">
-              <div>
-                <dt>Format</dt>
-                <dd>{FORMAT_LABEL[h.format]}</dd>
-              </div>
-              {deadlines.map((d) => (
-                <div key={d.label}>
-                  <dt>{d.label}</dt>
-                  <dd>{formatMoment(d.at)}</dd>
-                </div>
-              ))}
-              <div>
-                <dt>Listed on</dt>
-                <dd>{SOURCE_LABEL[h.source]}{h.kind === 'bounty' ? ' (bounty)' : ''}</dd>
-              </div>
-            </dl>
-            <p className="hint lp-updated">Updated {formatMoment(discover.data.fetchedAt)}. Check the event page before you commit.</p>
-          </div>
+          {h.description && facts}
         </aside>
 
         <div className="lp-main">
-          <section className="panel lp-section" aria-labelledby="listing-about">
-            <h2 id="listing-about">About</h2>
-            {h.description ? (
+          {h.description && (
+            <section className="panel lp-section" aria-labelledby="listing-about">
+              <h2 id="listing-about">About</h2>
               <Description text={h.description} />
-            ) : (
-              <p className="hint">{SOURCE_LABEL[h.source]} does not share a description with Grind. Open the site to read it.</p>
-            )}
-          </section>
+            </section>
+          )}
 
-          {(topics.length > 0 || h.stack.length > 0 || tags.length > 0) && (
+          {hasTags && (
             <section className="panel lp-section" aria-labelledby="listing-topics">
               <h2 id="listing-topics">Topics and tech</h2>
               {topics.length > 0 && (
@@ -292,6 +296,7 @@ export function ListingDetailPage() {
               )}
             </section>
           )}
+          {!h.description && facts}
         </div>
       </div>
     </article>

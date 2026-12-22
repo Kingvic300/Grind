@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { Link, useNavigationType } from 'react-router-dom';
 import { PageHead } from '../../components/AppShell';
-import { IconSearch } from '../../components/Icons';
+import { IconCheck, IconChevronDown, IconClose, IconPlus, IconSearch } from '../../components/Icons';
 import {
   Badges,
   DAY,
@@ -13,7 +13,7 @@ import {
   toDay,
   useAddListing,
 } from '../../components/Listing';
-import { CardsSkeleton } from '../../components/Loading';
+import { CardsSkeleton, Spinner } from '../../components/Loading';
 import { useDiscover, useMe, useNow, useSpaces } from '../../lib/hooks';
 import { scrollMemory, useRemembered } from '../../lib/remember';
 import { useSpaceId } from '../../lib/space';
@@ -23,6 +23,7 @@ import {
   CATEGORY_LABEL,
   FORMATS,
   FORMAT_LABEL,
+  REGION_LABEL,
   SOURCES,
   SOURCE_LABEL,
   hasInterests,
@@ -30,17 +31,23 @@ import {
   type Category,
   type Format,
   type Listing,
+  type Region,
   type Source,
 } from '../../lib/types';
 
 const TOPICS = (Object.keys(CATEGORY_LABEL) as Category[]).filter((c) => c !== 'web3');
 const STACK_PREVIEW = 14;
+/** Closing soon: how near a deadline is, how many to show, and the fewest results worth splitting. */
+const URGENT_WITHIN = 3 * DAY;
+const URGENT_MAX = 4;
+const URGENT_MIN_RESULTS = 10;
 
 type Kind = 'all' | 'web3' | 'web2';
+type Place = 'any' | Region | 'unknown';
 type Show = 'all' | 'hackathon' | 'bounty';
 type Sort = 'closing' | 'starting' | 'name';
 type Window = 'any' | '3' | '7' | '30' | '90';
-type Skip = 'show' | 'kind' | 'topics' | 'stacks' | 'sources' | 'format';
+type Skip = 'show' | 'kind' | 'topics' | 'place' | 'stacks' | 'sources' | 'format';
 
 const WINDOWS: { value: Window; label: string }[] = [
   { value: 'any', label: 'Any time' },
@@ -49,6 +56,16 @@ const WINDOWS: { value: Window; label: string }[] = [
   { value: '30', label: 'In a month' },
   { value: '90', label: 'In 3 months' },
 ];
+
+const PLACES: Place[] = ['any', ...(Object.keys(REGION_LABEL) as Region[]), 'unknown'];
+const placeLabel = (p: Place) => (p === 'any' ? 'Anywhere' : p === 'unknown' ? 'Place unknown' : REGION_LABEL[p]);
+
+/** Online events can be joined from any region, so picking one keeps them. */
+const inPlace = (h: Listing, place: Place) => {
+  if (place === 'any') return true;
+  if (place === 'unknown') return h.format !== 'ONLINE' && !h.region;
+  return h.format === 'ONLINE' || h.region === place;
+};
 
 const toggle = <T,>(set: Set<T>, value: T) => {
   const next = new Set(set);
@@ -59,46 +76,85 @@ const toggle = <T,>(set: Set<T>, value: T) => {
 
 type CardProps = { h: Listing; added: boolean; onAdd: () => void; busy: boolean; ready: boolean; now: number; match: boolean; viewed: boolean; onView: () => void };
 
+/** "BuildX · Unstop". The site is named once when it also runs the event. */
+const byline = (h: Listing) => [...new Set([h.organizer, SOURCE_LABEL[h.source]].filter(Boolean))].join(' · ');
+
+/** Raw links say nothing in a two-line preview. The details page keeps them. */
+const previewOf = (text: string | null) => text?.replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim() ?? '';
+
 /** The whole card opens the listing's details page. Buttons inside it keep working on their own. */
 function ListingCard({ h, added, onAdd, busy, ready, now, match, viewed, onView }: CardProps) {
   const open = () => {
     scrollMemory.save('discover');
     onView();
   };
+  const preview = previewOf(h.description);
   return (
     <article className={`listing is-link${viewed ? ' is-viewed' : ''}`}>
       <div className="listing-top">
         <ListingImage h={h} />
         <div className="listing-head">
-          <Badges h={h} match={match} viewed={viewed} />
           <h2>
             <Link to={listingPath(h.id)} state={{ fromDiscover: true }} className="listing-title" onClick={open}>{h.name}</Link>
           </h2>
-          {h.organizer && <p className="listing-org">{h.organizer}</p>}
+          <p className="listing-org">{byline(h)}</p>
         </div>
       </div>
 
-      <DeadlineTag closing={nextClose(h, now)} now={now} />
+      <div className="listing-key">
+        <DeadlineTag closing={nextClose(h, now)} now={now} />
+        {h.prize && <span className="listing-prize">{h.prize}</span>}
+      </div>
 
       <p className="listing-meta">
         {formatRange(toDay(h.startDate), toDay(h.endDate))}
         {' · '}
         {h.location ?? FORMAT_LABEL[h.format]}
       </p>
-      {h.description && <p className="listing-desc">{h.description}</p>}
-      {h.prize && <p className="listing-prize">{h.prize}</p>}
+      {preview && <p className="listing-desc">{preview}</p>}
 
-      {(h.categories.length > 0 || h.stack.length > 0) && (
-        <span className="chips">
-          {h.categories.filter((c) => c !== 'web3').slice(0, 3).map((c) => <span className="chip chip-topic" key={c}>{CATEGORY_LABEL[c]}</span>)}
-          {h.stack.slice(0, 4).map((t) => <span className="chip chip-stack" key={t}>{t}</span>)}
-        </span>
-      )}
+      <div className="listing-tags">
+        <Badges h={h} match={match} viewed={viewed} />
+        {h.categories.filter((c) => c !== 'web3').slice(0, 2).map((c) => <span className="chip chip-topic" key={c}>{CATEGORY_LABEL[c]}</span>)}
+        {h.stack.slice(0, 2).map((t) => <span className="chip chip-stack" key={t}>{t}</span>)}
+      </div>
 
       <div className="listing-actions">
         <ListingActions h={h} added={added} onAdd={onAdd} busy={busy} disabled={!ready} onOpenSite={onView} />
       </div>
     </article>
+  );
+}
+
+/** A small card for the Closing soon row: name, time left, and a quick add. */
+function UrgentCard({ h, added, onAdd, busy, ready, now, onView }: Omit<CardProps, 'match' | 'viewed'>) {
+  return (
+    <li className="urgent listing is-link">
+      <ListingImage h={h} />
+      <div className="urgent-text">
+        <h3>
+          <Link
+            to={listingPath(h.id)}
+            state={{ fromDiscover: true }}
+            className="listing-title"
+            onClick={() => {
+              scrollMemory.save('discover');
+              onView();
+            }}
+          >
+            {h.name}
+          </Link>
+        </h3>
+        <DeadlineTag closing={nextClose(h, now)} now={now} />
+      </div>
+      {added ? (
+        <span className="urgent-add is-added" role="img" aria-label="In this list" title="In this list"><IconCheck /></span>
+      ) : (
+        <button type="button" className="urgent-add" onClick={onAdd} disabled={busy || !ready} aria-label={`Add ${h.name} to list`} title="Add to list">
+          {busy ? <Spinner /> : <IconPlus />}
+        </button>
+      )}
+    </li>
   );
 }
 
@@ -146,6 +202,7 @@ export function DiscoverPage() {
   const navigation = useNavigationType();
   // Filters stay put while someone reads a listing's details page and comes back.
   const [search, setSearch] = useRemembered('discover.search', '');
+  const [place, setPlace] = useRemembered<Place>('discover.place', 'any');
   const [kind, setKind] = useRemembered<Kind>('discover.kind', 'all');
   const [show, setShow] = useRemembered<Show>('discover.show', 'all');
   const [topics, setTopics] = useRemembered<Set<Category>>('discover.topics', new Set());
@@ -155,6 +212,7 @@ export function DiscoverPage() {
   const [within, setWithin] = useRemembered<Window>('discover.within', 'any');
   const [sort, setSort] = useRemembered<Sort>('discover.sort', 'closing');
   const [showAllStack, setShowAllStack] = useRemembered('discover.showAllStack', false);
+  const [moreOpen, setMoreOpen] = useRemembered('discover.moreOpen', false);
   // Listings viewed when "Hide viewed" was turned on. A snapshot, so a card opened
   // afterwards stays put instead of vanishing when someone comes back from its page.
   const [hidden, setHidden] = useRemembered<Set<string> | null>('discover.hidden', null);
@@ -188,6 +246,7 @@ export function DiscoverPage() {
     if (skip !== 'stacks' && stacks.size && ![...stacks].some((t) => h.stack.includes(t))) return false;
     if (skip !== 'sources' && sources.size && !sources.has(h.source)) return false;
     if (skip !== 'format' && format !== 'ALL' && h.format !== format) return false;
+    if (skip !== 'place' && !inPlace(h, place)) return false;
     if (within !== 'any') {
       const close = nextClose(h, now);
       if (!close || close.at - now > Number(within) * DAY) return false;
@@ -203,9 +262,34 @@ export function DiscoverPage() {
       return (nextClose(a, now)?.at ?? Infinity) - (nextClose(b, now)?.at ?? Infinity);
     });
 
-  const activeFilters = topics.size + stacks.size + sources.size + (show !== 'all' ? 1 : 0) + (kind !== 'all' ? 1 : 0) + (format !== 'ALL' ? 1 : 0) + (within !== 'any' ? 1 : 0) + (search ? 1 : 0) + (hidden ? 1 : 0);
+  const urgent = rows.length < URGENT_MIN_RESULTS ? [] : rows
+    .flatMap((h) => {
+      const close = nextClose(h, now);
+      return close && close.at - now <= URGENT_WITHIN ? [{ h, at: close.at }] : [];
+    })
+    .sort((a, b) => a.at - b.at)
+    .slice(0, URGENT_MAX)
+    .map(({ h }) => h);
+  // Shown once: what is in the Closing soon row is left out of the grid.
+  const rest = urgent.length ? rows.filter((h) => !urgent.includes(h)) : rows;
+
+  const active: { key: string; label: string; clear: () => void }[] = [
+    ...(format !== 'ALL' ? [{ key: 'format', label: FORMAT_LABEL[format], clear: () => setFormat('ALL') }] : []),
+    ...(place !== 'any' ? [{ key: 'place', label: placeLabel(place), clear: () => setPlace('any') }] : []),
+    ...(within !== 'any' ? [{ key: 'within', label: `Closes ${WINDOWS.find((w) => w.value === within)!.label.toLowerCase()}`, clear: () => setWithin('any') }] : []),
+  ];
+  const activeMore: typeof active = [
+    ...(show !== 'all' ? [{ key: 'show', label: show === 'bounty' ? 'Bounties' : 'Hackathons', clear: () => setShow('all') }] : []),
+    ...(kind !== 'all' ? [{ key: 'kind', label: kind === 'web3' ? 'Web3' : 'Web2', clear: () => setKind('all') }] : []),
+    ...[...topics].map((t) => ({ key: `topic:${t}`, label: CATEGORY_LABEL[t], clear: () => setTopics((v) => toggle(v, t)) })),
+    ...[...stacks].map((t) => ({ key: `stack:${t}`, label: t, clear: () => setStacks((v) => toggle(v, t)) })),
+    ...[...sources].map((t) => ({ key: `source:${t}`, label: SOURCE_LABEL[t], clear: () => setSources((v) => toggle(v, t)) })),
+    ...(hidden ? [{ key: 'hidden', label: 'Viewed hidden', clear: () => setHidden(null) }] : []),
+  ];
+  const chips = [...active, ...activeMore];
   const clearAll = () => {
     setSearch('');
+    setPlace('any');
     setKind('all');
     setShow('all');
     setTopics(new Set());
@@ -222,6 +306,7 @@ export function DiscoverPage() {
   const failed = discover.data.sources.filter((s) => !s.ok);
   const count = (pred: (h: Listing) => boolean, skip: Skip) =>
     all.filter((h) => matches(h, skip) && pred(h)).length;
+  const regionPicked = place !== 'any' && place !== 'unknown';
   const shownStacks = showAllStack ? stackOptions : stackOptions.slice(0, STACK_PREVIEW);
 
   return (
@@ -234,7 +319,13 @@ export function DiscoverPage() {
       {failed.length > 0 && <p className="form-error" role="status">{failed.map((s) => s.error).join(' ')} The other sources are shown.</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
 
-      <div className="toolbar">
+      {discover.outdated && (
+        <p className="discover-stale" role="status">
+          <Spinner /> These listings are from {formatMoment(discover.data.fetchedAt)}. Checking for newer ones.
+        </p>
+      )}
+
+      <div className="discover-bar" role="search">
         <label className="search">
           <IconSearch />
           <input
@@ -242,33 +333,27 @@ export function DiscoverPage() {
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search name, description, city, tech"
+            placeholder="Search name, city, tech"
             aria-label="Search hackathons"
           />
         </label>
-        <label className="sort">
-          <span>Sort by</span>
-          <select id="discover-sort" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
-            <option value="closing">Closing soonest</option>
-            <option value="starting">Starting soonest</option>
-            <option value="name">Name</option>
-          </select>
-        </label>
+        <select id="discover-format" className={format !== 'ALL' ? 'is-on' : ''} aria-label="Where" value={format} onChange={(e) => setFormat(e.target.value as Format | 'ALL')}>
+          {(['ALL', ...FORMATS] as (Format | 'ALL')[]).map((f) => (
+            <option key={f} value={f}>{f === 'ALL' ? 'Online or in person' : FORMAT_LABEL[f]} ({count((h) => f === 'ALL' || h.format === f, 'format')})</option>
+          ))}
+        </select>
+        <select id="discover-region" className={place !== 'any' ? 'is-on' : ''} aria-label="Region" value={place} onChange={(e) => setPlace(e.target.value as Place)} aria-describedby={regionPicked && format === 'ALL' ? 'discover-region-note' : undefined}>
+          {PLACES.map((p) => <option key={p} value={p}>{p === 'any' ? 'Any region' : placeLabel(p)} ({count((h) => inPlace(h, p), 'place')})</option>)}
+        </select>
+        <select id="discover-within" className={within !== 'any' ? 'is-on' : ''} aria-label="Closes" value={within} onChange={(e) => setWithin(e.target.value as Window)}>
+          {WINDOWS.map((w) => <option key={w.value} value={w.value}>{w.value === 'any' ? 'Closes any time' : `Closes ${w.label.toLowerCase()}`}</option>)}
+        </select>
+        <button type="button" className={`btn btn-outline discover-more${moreOpen ? ' is-open' : ''}`} aria-expanded={moreOpen} aria-controls="discover-more" onClick={() => setMoreOpen((v) => !v)}>
+          More filters {activeMore.length > 0 && <b>{activeMore.length}</b>} <IconChevronDown />
+        </button>
       </div>
 
-      <div className="foryou">
-        <div className="segmented" role="group" aria-label="Show">
-          <button type="button" className={!showForYou ? 'is-on' : ''} aria-pressed={!showForYou} onClick={() => setForYou(false)}>
-            Everything <b>{all.length}</b>
-          </button>
-          <button type="button" className={showForYou ? 'is-on' : ''} aria-pressed={showForYou} onClick={() => setForYou(true)} disabled={!interests}>
-            For you <b>{interests ? all.filter((h) => matchesInterests(h, interests)).length : 0}</b>
-          </button>
-        </div>
-        <Link to="/app/settings?tab=discover" className="link">{interests ? 'Edit your interests' : 'Set your interests to get a For you list'}</Link>
-      </div>
-
-      <section className="panel discover-filters" aria-label="Filters">
+      <section className="panel discover-filters" id="discover-more" aria-label="More filters" hidden={!moreOpen}>
         {all.some((h) => h.kind === 'bounty') && (
           <div className="filter-row">
             <span className="filter-label">Show</span>
@@ -290,18 +375,6 @@ export function DiscoverPage() {
               <button type="button" key={k} className={kind === k ? 'is-on' : ''} aria-pressed={kind === k} onClick={() => setKind(k)}>
                 {k === 'all' ? 'All' : k === 'web3' ? 'Web3' : 'Web2'}{' '}
                 <b>{count((h) => k === 'all' || h.categories.includes('web3') === (k === 'web3'), 'kind')}</b>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="filter-row">
-          <span className="filter-label">Where</span>
-          <div className="segmented" role="group" aria-label="Where">
-            {(['ALL', ...FORMATS] as (Format | 'ALL')[]).map((f) => (
-              <button type="button" key={f} className={format === f ? 'is-on' : ''} aria-pressed={format === f} onClick={() => setFormat(f)}>
-                {f === 'ALL' ? 'All' : FORMAT_LABEL[f]}{' '}
-                <b>{count((h) => f === 'ALL' || h.format === f, 'format')}</b>
               </button>
             ))}
           </div>
@@ -343,38 +416,72 @@ export function DiscoverPage() {
           count={(s) => count((h) => h.source === s, 'sources')}
         />
 
-        <div className="filter-row filter-row-selects">
-          <label className="sort">
-            <span>Closes</span>
-            <select id="discover-within" value={within} onChange={(e) => setWithin(e.target.value as Window)}>
-              {WINDOWS.map((w) => <option key={w.value} value={w.value}>{w.label}</option>)}
-            </select>
-          </label>
-          <label className="check hide-viewed">
-            <input
-              type="checkbox"
-              checked={hidden !== null}
-              onChange={(e) => setHidden(e.target.checked ? new Set(viewed) : null)}
-              disabled={!hidden && !all.some((h) => viewed.has(h.id))}
-            />
-            Hide viewed <b>{all.filter((h) => viewed.has(h.id)).length}</b>
-          </label>
-          <span className="spacer" />
-          <span className="filter-result" aria-live="polite">
-            {rows.length} of {all.length}
-          </span>
-          {activeFilters > 0 && <button type="button" className="link" onClick={clearAll}>Clear all ({activeFilters})</button>}
-        </div>
+        <label className="check hide-viewed">
+          <input
+            type="checkbox"
+            checked={hidden !== null}
+            onChange={(e) => setHidden(e.target.checked ? new Set(viewed) : null)}
+            disabled={!hidden && !all.some((h) => viewed.has(h.id))}
+          />
+          Hide viewed <b>{all.filter((h) => viewed.has(h.id)).length}</b>
+        </label>
       </section>
+
+      <div className="discover-status">
+        <div className="segmented" role="group" aria-label="Show">
+          <button type="button" className={!showForYou ? 'is-on' : ''} aria-pressed={!showForYou} onClick={() => setForYou(false)}>
+            Everything <b>{all.length}</b>
+          </button>
+          <button type="button" className={showForYou ? 'is-on' : ''} aria-pressed={showForYou} onClick={() => setForYou(true)} disabled={!interests}>
+            For you <b>{interests ? all.filter((h) => matchesInterests(h, interests)).length : 0}</b>
+          </button>
+        </div>
+        <Link to="/app/settings?tab=discover" className="discover-interests">{interests ? 'Edit interests' : 'Set your interests'}</Link>
+        <span className="spacer" />
+        <span className="filter-result" aria-live="polite">{rows.length} of {all.length}</span>
+        <label className="sort">
+          <span>Sort by</span>
+          <select id="discover-sort" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
+            <option value="closing">Closing soonest</option>
+            <option value="starting">Starting soonest</option>
+            <option value="name">Name</option>
+          </select>
+        </label>
+      </div>
+
+      {chips.length > 0 && (
+        <div className="active-filters" role="group" aria-label="Active filters">
+          {chips.map((c) => (
+            <button type="button" key={c.key} onClick={c.clear} aria-label={`Remove filter: ${c.label}`}>
+              {c.label} <IconClose />
+            </button>
+          ))}
+          <button type="button" className="link" onClick={clearAll}>Clear all</button>
+        </div>
+      )}
+      {regionPicked && format === 'ALL' && (
+        <p className="hint discover-note" id="discover-region-note">Online events show in every region. Choose In person to leave them out.</p>
+      )}
+
+      {urgent.length > 0 && (
+        <section className="closing-soon" aria-labelledby="closing-soon">
+          <h2 id="closing-soon">Closing soon</h2>
+          <ul>
+            {urgent.map((h) => (
+              <UrgentCard key={h.id} h={h} now={now} added={isAdded(h)} busy={addingId === h.id} ready={ready} onAdd={() => add(h)} onView={() => markViewed(h.id)} />
+            ))}
+          </ul>
+        </section>
+      )}
 
       {rows.length ? (
         <div className="listings">
-          {rows.map((h) => (
+          {rest.map((h) => (
             <ListingCard
               key={h.id}
               h={h}
               now={now}
-              match={Boolean(interests && matchesInterests(h, interests))}
+              match={Boolean(!showForYou && interests && matchesInterests(h, interests))}
               added={isAdded(h)}
               busy={addingId === h.id}
               ready={ready}

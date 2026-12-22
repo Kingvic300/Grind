@@ -56,6 +56,13 @@ export class DiscoverService implements OnApplicationBootstrap {
     return (await this.current()).payload;
   }
 
+  /** When the listings were last collected. Starts a refresh when that is long ago. */
+  async fetchedAt(): Promise<string | null> {
+    if (!this.cache && this.restoring) await this.restoring;
+    if (!this.cache || Date.now() - this.cache.at > CACHE_MS) void this.refresh().catch(() => undefined);
+    return this.cache?.result.fetchedAt ?? null;
+  }
+
   private async current() {
     // Right after a restart, the saved snapshot answers while the sources load.
     if (!this.cache && this.restoring) await this.restoring;
@@ -135,11 +142,20 @@ export class DiscoverService implements OnApplicationBootstrap {
     });
 
     // Directories overlap (Hack Club and MLH both list some events), so keep the first copy of each link.
+    // An event posted on two sites has two links, so the same name on the same day counts too.
     const seenLinks = new Set<string>();
+    const seenNames = new Map<string, Source>();
     const unique = raw.filter((h) => {
       const link = h.url.toLowerCase().replace(/^https?:\/\/(www\.)?/, '').replace(/\/+$/, '');
       if (seenLinks.has(link)) return false;
       seenLinks.add(link);
+      if (h.startDate) {
+        const key = `${h.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()}|${h.startDate}`;
+        const first = seenNames.get(key);
+        // Within one site, equal names are separate events, such as one series in two cities.
+        if (first && first !== h.source) return false;
+        seenNames.set(key, h.source);
+      }
       return true;
     });
 

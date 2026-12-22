@@ -142,14 +142,26 @@ export type Activity = {
   actor: Profile | null;
 };
 
-export const SOURCES = ['devpost', 'dorahacks', 'devfolio', 'mlh', 'superteam', 'ethglobal', 'taikai', 'unstop', 'hackerearth', 'hackclub', 'linkedin'] as const;
+export const SOURCES = ['devpost', 'dorahacks', 'devfolio', 'mlh', 'superteam', 'ethglobal', 'taikai', 'unstop', 'hackerearth', 'hackclub', 'luma', 'zindi', 'linkedin'] as const;
 
 export const SOURCE_LABEL: Record<Source, string> = {
   devpost: 'Devpost', dorahacks: 'DoraHacks', devfolio: 'Devfolio', mlh: 'MLH', superteam: 'Superteam Earn',
   ethglobal: 'ETHGlobal', taikai: 'Taikai', unstop: 'Unstop', hackerearth: 'HackerEarth', hackclub: 'Hack Club',
-  linkedin: 'LinkedIn',
+  luma: 'Luma', zindi: 'Zindi', linkedin: 'LinkedIn',
 };
 export type Source = (typeof SOURCES)[number];
+
+export const REGION_LABEL = {
+  us: 'United States',
+  ca: 'Canada',
+  latam: 'Latin America',
+  uk: 'United Kingdom',
+  eu: 'Europe',
+  asia: 'Asia and Middle East',
+  oceania: 'Oceania',
+  africa: 'Africa',
+} as const;
+export type Region = keyof typeof REGION_LABEL;
 
 /** A hackathon found on a public site, not yet in any Grind list. */
 export type Listing = {
@@ -157,6 +169,8 @@ export type Listing = {
   source: Source;
   /** A bounty is a paid task with a deadline, not an event. Only Superteam Earn has them. */
   kind: 'hackathon' | 'bounty';
+  /** Null when the place is unknown, or there is none. */
+  region: Region | null;
   name: string;
   organizer: string | null;
   url: string;
