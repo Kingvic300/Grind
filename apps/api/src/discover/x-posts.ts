@@ -1,10 +1,10 @@
 /**
- * Posts about grants on X, found through the Tavily search API. X needs a login to search and does
+ * Posts about hackathons, grants and other programs on X, found through the Tavily search API. X needs a login to search and does
  * not allow scraping, so Grind never fetches x.com: it reads only what the search engine returns.
  * The X posts tab shows all of them; single open grants also join the grant listings.
  * Anyone can post, so both say that nobody checked them.
  *
- * Off until TAVILY_API_KEY is set. The fixed topics cost 8 credits every 12 hours, about 480 a
+ * Off until TAVILY_API_KEY is set. The 16 fixed topics cost 1 credit each a day, about 480 a
  * month next to LinkedIn's 360. Searches people type cost 1 each, up to a daily limit.
  */
 import { decodeEntities } from './enrich';
@@ -12,7 +12,8 @@ import { search, type SearchResult } from './linkedin';
 import type { RawListing } from './sources';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const CACHE_MS = DAY_MS / 2;
+const TOPIC_CACHE_MS = DAY_MS;
+const TYPED_CACHE_MS = DAY_MS / 2;
 /** After a failed refresh, wait this long before trying again. */
 const RETRY_MS = 10 * 60 * 1000;
 /** A post with no closing date is listed as a grant this long. */
@@ -20,16 +21,30 @@ const FRESH_MS = 45 * DAY_MS;
 /** Typed searches kept, so asking for the same thing again is free. */
 const MAX_TYPED = 40;
 
-const TOPICS: Record<string, string> = {
-  Builders: 'developer or builder grants program, applications are open, apply now',
-  Founders: 'startup founder grants now open, equity-free funding, apply by',
-  'Open source': 'open source software grants program applications open',
-  Web3: 'web3 crypto ecosystem grants for builders applications open',
-  AI: 'AI grants for builders and researchers, compute credits, applications open',
-  Africa: 'grants for African startups and founders, Nigeria, applications open',
-  Students: 'grants for students and young innovators applications open',
-  Creators: 'creator grants applications open, apply now',
+const FUNDING = /\bgrants?\b|equity[- ]free|non-dilutive/i;
+const HACKATHON = /hackathon|buildathon|hack ?fest|game jam/i;
+
+/** Each topic's search, and what a post must say to belong. A search also brings in other news. */
+const TOPICS: Record<string, { query: string; about: RegExp }> = {
+  Hackathons: { query: 'hackathon registration open, prize pool, register now', about: HACKATHON },
+  'Web3 hackathons': { query: 'web3 crypto blockchain hackathon, prize pool, builders register now', about: HACKATHON },
+  'AI hackathons': { query: 'AI agents hackathon, prizes, register now', about: HACKATHON },
+  'Africa hackathons': { query: 'hackathon in Africa, Nigeria, Lagos, Kenya, Ghana, South Africa, register', about: HACKATHON },
+  Bounties: { query: 'bounty for developers and creators, submit your entry, rewards in USDC', about: /\bbount(?:y|ies)\b/i },
+  Accelerators: { query: 'startup accelerator or incubator cohort applications open, apply now', about: /accelerator|incubator|\bcohort\b/i },
+  Fellowships: { query: 'fellowship for builders, developers and founders applications open', about: /\bfellowships?\b/i },
+  'Pitch competitions': { query: 'startup pitch competition applications open, prize for founders', about: /\bpitch\b|demo day|startup (?:competition|challenge)/i },
+  'Builder grants': { query: 'developer or builder grants program, applications are open, apply now', about: FUNDING },
+  'Founder grants': { query: 'startup founder grants now open, equity-free funding, apply by', about: FUNDING },
+  'Open source grants': { query: 'open source software grants program applications open', about: FUNDING },
+  'Web3 grants': { query: 'web3 crypto ecosystem grants for builders applications open', about: FUNDING },
+  'AI grants': { query: 'AI grants for builders and researchers, compute credits, applications open', about: FUNDING },
+  'Africa grants': { query: 'grants for African startups and founders, Nigeria, applications open', about: FUNDING },
+  'Student grants': { query: 'grants for students and young innovators applications open', about: FUNDING },
+  'Creator grants': { query: 'creator grants applications open, apply now', about: FUNDING },
 };
+/** Referral posts for "free money" sites, which bounty searches bring in. */
+const SPAM = /\bclaim(?:ed)?\b[^.!?]{0,20}\bfree\b|without (?:spending|putting in) (?:any )?money/i;
 
 /** Typed searches allowed per day, for everyone together. */
 export const xDailyLimit = () => {
@@ -37,11 +52,10 @@ export const xDailyLimit = () => {
   return Number.isInteger(n) && n >= 0 ? n : 5;
 };
 
-const FUNDING = /\bgrants?\b|equity[- ]free|non-dilutive/i;
 const OPEN = /applications?\b[^.!?]{0,80}\b(?:open|close[sd]?)\b|now open|(?:still|now) accepting applications|apply (?:now|here|by|before|at|today)|\bcloses?\b/i;
 const FOR_BUILDERS = /\b(?:builders?|developers?|founders?|start-?ups?|entrepreneurs?|open[- ]source|software|python|rust|web3|crypto|blockchain|solana|ethereum|ai|hackers?|tech)\b/i;
 /** Lists of many programs, not one grant to apply for. */
-const ROUNDUP = /\bpt\.? ?\d|here are|\b\d+ (?:[\w-]+ ){0,4}(?:grants|programs|programmes|opportunities|accelerators|fellowships)\b|\bround(?:s|ed)? (?:them )?up\b|save it/i;
+const ROUNDUP = /\bpt\.? ?\d|here are|\b\d+ (?:[\w-]+ ){0,4}(?:grants|programs|programmes|opportunities|accelerators|fellowships|hackathons|bounties|competitions)\b|\b(?:hackathons|bounties)\b.{0,40}\b1\. |\bround(?:s|ed)? (?:them )?up\b|save it/i;
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
@@ -85,13 +99,13 @@ export function readPost(r: SearchResult): (XPost & { card: string | null }) | n
   const content = decodeEntities(r.content ?? '').normalize('NFKC');
   const title = decodeEntities(r.title ?? '').normalize('NFKC');
   // The search engine puts the title first and the author, counts and link card last.
-  const body = content.replace(/^# .*\n?/, '').split(/(?:^|\n)\s*- Author:|\n\s*>|\n\s*#+ People/)[0].replace(/\[(?:Image|Video)[^\]]*\]/g, ' ').replace(/\[\.\.\.\]/g, '…').trim();
+  const body = content.replace(/^# .*\n?/, '').split(/(?:^|\n)\s*- Author:|(?:^|\s)> Quoting @|\n\s*>|\n\s*#+ People/)[0].replace(/\[(?:Image|Video)[^\]]*\]/g, ' ').replace(/\[\.\.\.\]/g, '…').trim();
   const text = body || title.match(/ on X: "(.+?)"?$/)?.[1] || '';
   if (!text) return null;
   const flat = text.replace(/\s+/g, ' ');
   const roundup = ROUNDUP.test(flat) || (flat.match(/@\w+/g) ?? []).length > 3 || (flat.match(/[→•↳]/g) ?? []).length > 5;
   const likes = content.match(/- Likes: (\d+)/)?.[1];
-  const money = flat.match(/(?:up to )?[$€£₦₹]\d[\d,]*(?:\.\d+)?(?: ?(?:k|m|bn|thousand|million|billion)\b)?/i)?.[0] ?? null;
+  const money = flat.match(/(?:up to )?[$€£₦₹]\d[\d,]*(?:\.\d+)?(?: ?(?:k|m|bn|lakh|crore|thousand|million|billion)\b)?/i)?.[0] ?? null;
   return {
     id: link[2],
     url: `https://x.com/${link[1]}/status/${link[2]}`,
@@ -146,8 +160,8 @@ export function postsOf(found: { topic: string | null; results: SearchResult[] }
     for (const r of results) {
       const read = readPost(r);
       if (!read || (read.deadline && read.deadline < today(now))) continue;
-      // Topic searches bring in other news. A typed search shows whatever was asked for.
-      if (topic && !FUNDING.test(read.text)) continue;
+      // A typed search shows whatever was asked for.
+      if (topic && (!TOPICS[topic].about.test(read.text) || SPAM.test(read.text))) continue;
       const { card: _card, ...post } = read;
       const known = posts.get(post.id);
       // The photo page of a post can hold less of its text.
@@ -189,14 +203,16 @@ const apiKey = () => process.env.TAVILY_API_KEY?.trim() ?? '';
 
 async function topicState(): Promise<XState> {
   const state = await current();
-  const entries = Object.entries(TOPICS).filter(([topic]) => Date.now() - (state.topics[topic]?.at ?? 0) >= CACHE_MS);
+  const entries = Object.entries(TOPICS).filter(([topic]) => Date.now() - (state.topics[topic]?.at ?? 0) >= TOPIC_CACHE_MS);
   if (!entries.length || Date.now() - failedAt < RETRY_MS) return state;
   refreshing ??= (async () => {
-    const settled = await Promise.allSettled(entries.map(([, q]) => search(q, apiKey(), 'x.com', 'month')));
+    const settled = await Promise.allSettled(entries.map(([, { query }]) => search(query, apiKey(), 'x.com', 'month')));
     // A topic that failed keeps its last posts, and is tried again on its own.
     settled.forEach((s, i) => {
       if (s.status === 'fulfilled') state.topics[entries[i][0]] = { at: Date.now(), results: s.value };
     });
+    // Topics that were renamed or dropped.
+    for (const topic of Object.keys(state.topics)) if (!TOPICS[topic]) delete state.topics[topic];
     if (settled.some((s) => s.status === 'rejected')) failedAt = Date.now();
     if (settled.some((s) => s.status === 'fulfilled')) await save(state);
   })().finally(() => {
@@ -223,7 +239,7 @@ export async function xTopicPosts(): Promise<XResult> {
 export async function xSearch(query: string): Promise<XResult> {
   const q = query.replace(/\s+/g, ' ').trim().toLowerCase();
   const state = await current();
-  const fresh = () => state.typed[q] && Date.now() - state.typed[q].at < CACHE_MS;
+  const fresh = () => state.typed[q] && Date.now() - state.typed[q].at < TYPED_CACHE_MS;
   if (!fresh()) {
     let running = typing.get(q);
     if (!running) {
@@ -252,13 +268,14 @@ export async function xSearch(query: string): Promise<XResult> {
   return { fetchedAt: new Date(at).toISOString(), topics: [], posts: postsOf([{ topic: null, results }]), searchesLeft: left(state) };
 }
 
-/** Single open grants from the topic posts, for the grant listings. */
+/** Single open grants from the grant topics' posts, for the grant listings. */
 export async function fetchX(): Promise<RawListing[]> {
   if (!apiKey()) return [];
   const state = await topicState();
-  if (!Object.keys(state.topics).length) throw new Error('X search did not answer.');
+  const grants = Object.keys(TOPICS).filter((t) => TOPICS[t].about === FUNDING && state.topics[t]);
+  if (!grants.length) throw new Error('X search did not answer.');
   const seen = new Set<string>();
-  return Object.values(state.topics).flatMap((t) => t.results).flatMap((r) => {
+  return grants.flatMap((t) => state.topics[t].results).flatMap((r) => {
     const h = xListing(r);
     // Sponsors repeat each other's posts, and one account posts the same grant often.
     const keys = h ? [h.id, h.name.toLowerCase(), h.organizer!.toLowerCase()] : [];

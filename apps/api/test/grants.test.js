@@ -95,9 +95,9 @@ test('X keeps single open grants for builders', () => {
 test('X posts tab keeps roundups, joins repeats and drops passed deadlines', () => {
   const r = (id, body, tail = '') => ({ url: `https://x.com/a/status/${id}${tail}`, title: 'A on X: "Short"', content: `# A on X: "Short"\n${body}\n- Author: @a (A)\n- Likes: 12` });
   const results = [r('2129591703447433679', '17 Creator Grants PT.8. Up to $5k each.'), r('2129591703447433679', '', '/photo/1'), r('2129591703447433680', 'Startup grant. Applications close Dec 15.'), r('2129591703447433681', 'Nice weather.')];
-  const posts = postsOf([{ topic: 'Web3', results }, { topic: 'AI', results: results.slice(0, 1) }], NOW);
+  const posts = postsOf([{ topic: 'Web3 grants', results }, { topic: 'AI grants', results: results.slice(0, 1) }], NOW);
   assert.equal(posts.length, 1);
-  assert.deepEqual([posts[0].roundup, posts[0].topics, posts[0].likes, posts[0].money], [true, ['Web3', 'AI'], 12, 'Up to $5k']);
+  assert.deepEqual([posts[0].roundup, posts[0].topics, posts[0].likes, posts[0].money], [true, ['Web3 grants', 'AI grants'], 12, 'Up to $5k']);
   assert.equal(postsOf([{ topic: null, results }], NOW).length, 2);
 });
 
@@ -123,6 +123,16 @@ test('Typed X searches stop at the daily limit, and repeats, restarts and failur
   await Promise.all([xTopicPosts(), xTopicPosts()]);
   useXStore(store);
   await xTopicPosts();
-  assert.equal(mock.mock.callCount(), before + 8);
+  assert.equal(mock.mock.callCount(), before + 16);
   useXStore(null);
+});
+
+test('X topics keep only posts about them, without spam or quoted posts', () => {
+  const x = (n, content) => ({ url: `https://x.com/dev/status/20${String(n).padStart(17, '0')}`, title: 'Dev on X', content });
+  const of = (topic, content) => postsOf([{ topic, results: [x(1, content)] }], NOW);
+  assert.equal(of('Hackathons', 'Lagos hackathon, ₹30 lakh prize pool. Register now')[0].money, '₹30 lakh');
+  assert.equal(of('Hackathons', 'Our grants are open').length, 0);
+  assert.equal(of('Bounties', 'Claim 8$ USDC FREE with this bounty').length, 0);
+  assert.equal(of('Hackathons', 'build an agent. 15 hackathons. all online. closes Dec 1')[0].roundup, true);
+  assert.equal(of('Hackathons', 'Join our hackathon > Quoting @other (Other): old news')[0].text, 'Join our hackathon');
 });

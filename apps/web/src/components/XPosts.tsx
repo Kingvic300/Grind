@@ -37,12 +37,14 @@ function Post({ p }: { p: XPost }) {
   );
 }
 
-/** Grant posts on X by topic, and a search for anything else. */
+/** Posts on X about hackathons, grants and more by topic, and a search for anything else. */
 export function XPosts({ tabs }: { tabs: ReactNode }) {
   const [query, setQuery] = useRemembered('x.query', '');
   const [draft, setDraft] = useRemembered('x.draft', '');
-  const [topic, setTopic] = useRemembered<string | null>('x.topic', null);
+  const [picked, setTopic] = useRemembered<string | null>('x.topic', null);
   const topicPosts = useXPosts('');
+  // A remembered topic may have been renamed since.
+  const topic = picked && topicPosts.data?.topics.includes(picked) ? picked : null;
   const typed = useXPosts(query);
   const { data, error, isFetching } = query ? typed : topicPosts;
   const left = Math.min(typed.data?.searchesLeft ?? Infinity, topicPosts.data?.searchesLeft ?? Infinity);
@@ -63,7 +65,7 @@ export function XPosts({ tabs }: { tabs: ReactNode }) {
 
   return (
     <>
-      <PageHead title="Discover" sub="Grant posts from X in the last month. Pick a topic, or search for anything you want." />
+      <PageHead title="Discover" sub="Hackathons, grants, bounties and more from X in the last month. Pick a topic, or search for anything you want." />
       {tabs}
 
       <form className="x-search" role="search" onSubmit={submit}>
