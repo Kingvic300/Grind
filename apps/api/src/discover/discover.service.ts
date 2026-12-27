@@ -6,8 +6,10 @@ import { promisify } from 'util';
 import { gzip } from 'zlib';
 import { PrismaService } from '../prisma/prisma.service';
 import { enrich } from './enrich';
+import { sameGrant } from './grants';
 import { ScanError } from './page-fetch';
 import { linkKey, scanLink, type ScanResult } from './scan';
+import { useXStore, XLimitError, xSearch, xTopicPosts, type XResult, type XState } from './x-posts';
 import { type Listing, type RawListing, SOURCES, type Source } from './sources';
 
 const CACHE_MS = 30 * 60 * 1000;
@@ -20,6 +22,7 @@ export type DiscoverPayload = { json: Buffer; gzip: Buffer; etag: string };
 
 const gzipAsync = promisify(gzip);
 const SNAPSHOT_ID = 'latest';
+const X_SNAPSHOT_ID = 'x-posts';
 
 /**
  * Collects open and upcoming hackathons from public sites. Refreshes every 30 minutes in
@@ -35,7 +38,18 @@ export class DiscoverService implements OnApplicationBootstrap {
   /** Descriptions by listing id, so each event page is fetched only once. */
   private readonly descriptions = new Map<string, string>();
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) {
+    useXStore({
+      load: async () => ((await prisma.discoverSnapshot.findUnique({ where: { id: X_SNAPSHOT_ID } }))?.data as unknown as XState) ?? null,
+      save: async (state) => {
+        const data = state as unknown as Prisma.InputJsonValue;
+        const fetchedAt = new Date();
+        await prisma.discoverSnapshot
+          .upsert({ where: { id: X_SNAPSHOT_ID }, create: { id: X_SNAPSHOT_ID, data, fetchedAt }, update: { data, fetchedAt } })
+          .catch((error: Error) => this.logger.warn(`Could not save the X posts: ${error.message}`));
+      },
+    });
+  }
 
   onApplicationBootstrap() {
     this.restoring = this.restore();
@@ -112,6 +126,18 @@ export class DiscoverService implements OnApplicationBootstrap {
     }
   }
 
+  /** Posts on X about grants, or about the words someone typed. */
+  async xPosts(query?: string): Promise<XResult> {
+    if (!process.env.TAVILY_API_KEY?.trim()) throw new BadRequestException('X search is not set up on this server.');
+    try {
+      return await (query ? xSearch(query) : xTopicPosts());
+    } catch (error) {
+      if (error instanceof XLimitError) throw new BadRequestException(error.message);
+      this.logger.warn(`X search failed: ${(error as Error).message}`);
+      throw new BadRequestException('X search did not respond. Try again in a few minutes.');
+    }
+  }
+
   /** Many callers at once share one fetch. */
   private refresh(): Promise<DiscoverResult> {
     this.pending ??= this.load().finally(() => {
@@ -145,6 +171,7 @@ export class DiscoverService implements OnApplicationBootstrap {
     // An event posted on two sites has two links, so the same name on the same day counts too.
     const seenLinks = new Set<string>();
     const seenNames = new Map<string, Source>();
+    const grants: RawListing[] = [];
     const unique = raw.filter((h) => {
       const link = h.url.toLowerCase().replace(/^https?:\/\/(www\.)?/, '').replace(/\/+$/, '');
       if (seenLinks.has(link)) return false;
@@ -155,6 +182,10 @@ export class DiscoverService implements OnApplicationBootstrap {
         // Within one site, equal names are separate events, such as one series in two cities.
         if (first && first !== h.source) return false;
         seenNames.set(key, h.source);
+      }
+      if (h.kind === 'grant') {
+        if (grants.some((g) => sameGrant(g, h))) return false;
+        grants.push(h);
       }
       return true;
     });

@@ -36,7 +36,8 @@ pnpm dev
 | `MAIL_FROM` | Sender, for example `Grind <you@example.com>`. With Brevo it must be a verified sender. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | SMTP fallback, used when `BREVO_API_KEY` is empty. |
 | `WEB_ORIGIN`, `APP_URL` | Allowed browser origin, and the link placed in emails. |
-| `TAVILY_API_KEY` | Optional. Tavily search API key (free plan: 1,000 credits a month) that lets Discover list LinkedIn hackathon events. Without it the LinkedIn source is off. |
+| `TAVILY_API_KEY` | Optional. Tavily search API key (free plan: 1,000 credits a month) that lets Discover list LinkedIn hackathon events and grants posted on X. Without it both sources are off. |
+| `X_SEARCHES_PER_DAY` | Optional, 5 by default. Searches of X that people can type per day, all users together. Each costs one Tavily credit; the fixed X topics and LinkedIn use about 840 a month. |
 
 `.env` is ignored by git. Never commit it.
 
@@ -60,7 +61,7 @@ need a shared bus such as Postgres `LISTEN/NOTIFY`.
 ## Discover
 
 The Discover page lists open and upcoming hackathons from Devpost, DoraHacks, Devfolio,
-MLH, Unstop, Luma, Zindi and other sites, and adds any of them to the list you are viewing in one click. It also lists grants from Superteam Earn, Karma's program registry and Opportunity Desk posts. The API fetches them
+MLH, Unstop, Luma, Zindi and other sites, and adds any of them to the list you are viewing in one click. It also lists grants: from Superteam Earn, Karma's program registry, posts on Opportunity Desk, Opportunities For Africans and fundsforCompanies, posts on X, and a hand-kept list of official programs (Monad, Starknet, Sui, Stellar and others) in `programs.ts`. The API fetches them
 server side (`GET /api/discover`, login required) and caches the result for 30 minutes.
 None of these sites offer an official public API: Grind reads the endpoints their own pages
 use (and the schema.org markup on MLH's events page), so a site change can break one

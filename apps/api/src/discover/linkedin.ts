@@ -61,8 +61,8 @@ export function linkedInListing(r: SearchResult): RawListing | null {
   };
 }
 
-/** One basic search (1 credit), limited to linkedin.com. */
-async function search(query: string, key: string): Promise<SearchResult[]> {
+/** One basic search (1 credit), limited to one site. Also used for posts on X. */
+export async function search(query: string, key: string, domain = 'linkedin.com', timeRange?: 'month'): Promise<SearchResult[]> {
   const res = await fetch(SEARCH_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
@@ -70,7 +70,8 @@ async function search(query: string, key: string): Promise<SearchResult[]> {
       query,
       search_depth: 'basic',
       max_results: 20,
-      include_domains: ['linkedin.com'],
+      include_domains: [domain],
+      ...(timeRange ? { time_range: timeRange } : {}),
       include_answer: false,
       include_raw_content: false,
     }),

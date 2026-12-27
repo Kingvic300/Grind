@@ -7,7 +7,8 @@
 export type Source =
   | 'devpost' | 'dorahacks' | 'devfolio' | 'mlh'
   | 'superteam' | 'ethglobal' | 'taikai' | 'unstop' | 'hackerearth' | 'hackclub'
-  | 'luma' | 'zindi' | 'linkedin' | 'karma' | 'opportunitydesk';
+  | 'luma' | 'zindi' | 'linkedin' | 'karma' | 'opportunitydesk'
+  | 'programs' | 'opportunitiesforafricans' | 'fundsforcompanies' | 'x';
 /** A bounty is a paid task with a deadline, and a grant is funding to apply for. Neither is an event. */
 export type ListingKind = 'hackathon' | 'bounty' | 'grant';
 export type ListingFormat = 'ONLINE' | 'IN_PERSON' | 'HYBRID';
@@ -53,9 +54,11 @@ export type RawListing = Omit<Listing, 'description' | 'categories' | 'stack' | 
 
 import type { Category } from './classify';
 import type { Region } from './region';
-import { fetchKarma, fetchOpportunityDesk } from './grants';
+import { fetchBlog, fetchKarma } from './grants';
 import { fetchLinkedIn, linkedInEnabled } from './linkedin';
 import { fetchLuma } from './luma';
+import { fetchPrograms } from './programs';
+import { fetchX } from './x-posts';
 
 const TIMEOUT_MS = 12_000;
 const HEADERS = {
@@ -844,10 +847,15 @@ export const SOURCES: Record<Source, { label: string; fetch: () => Promise<RawLi
   hackerearth: { label: 'HackerEarth', fetch: fetchHackerEarth },
   hackclub: { label: 'Hack Club', fetch: fetchHackClub },
   zindi: { label: 'Zindi', fetch: fetchZindi },
-  // Arrow functions, because luma.ts, linkedin.ts and grants.ts import this file and may not have loaded yet here.
+  // Arrow functions, because these files import this file and may not have loaded yet here.
   luma: { label: 'Luma', fetch: () => fetchLuma() },
+  // Before Karma, whose registry repeats some of these with less detail.
+  programs: { label: 'Official programs', fetch: () => fetchPrograms() },
   karma: { label: 'Karma', fetch: () => fetchKarma() },
-  opportunitydesk: { label: 'Opportunity Desk', fetch: () => fetchOpportunityDesk() },
-  // Off until TAVILY_API_KEY is set.
+  opportunitydesk: { label: 'Opportunity Desk', fetch: () => fetchBlog('opportunitydesk') },
+  opportunitiesforafricans: { label: 'Opportunities For Africans', fetch: () => fetchBlog('opportunitiesforafricans') },
+  fundsforcompanies: { label: 'fundsforCompanies', fetch: () => fetchBlog('fundsforcompanies') },
+  // Both are off until TAVILY_API_KEY is set.
+  x: { label: 'X', fetch: () => fetchX(), enabled: () => linkedInEnabled() },
   linkedin: { label: 'LinkedIn', fetch: () => fetchLinkedIn(), enabled: () => linkedInEnabled() },
 };

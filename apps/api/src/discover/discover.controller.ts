@@ -1,7 +1,8 @@
-import { Body, Controller, Get, HttpCode, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { Throttle } from '@nestjs/throttler';
-import { IsString, Length } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { IsOptional, IsString, Length } from 'class-validator';
 import { AuthGuard } from '../auth/auth.guard';
 import { DiscoverService } from './discover.service';
 
@@ -9,6 +10,14 @@ class ScanLinkDto {
   @IsString()
   @Length(4, 500, { message: 'Paste the full link of the hackathon page.' })
   url: string;
+}
+
+class XPostsDto {
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @Length(2, 100, { message: 'Type between 2 and 100 characters.' })
+  q?: string;
 }
 
 // Behind login, so the API is not an open proxy for these sites.
@@ -35,6 +44,13 @@ export class DiscoverController {
       return res.send(gzip);
     }
     return res.send(json);
+  }
+
+  /** Grant posts on X, or with `q` a search of X. A new search spends one Tavily credit. */
+  @Throttle({ default: { ttl: 60_000, limit: 30 } })
+  @Get('x')
+  xPosts(@Query() query: XPostsDto) {
+    return this.discover.xPosts(query.q);
   }
 
   /** Reads a hackathon from a pasted link. Returns a draft for the form; nothing is saved. */

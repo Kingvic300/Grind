@@ -142,12 +142,13 @@ export type Activity = {
   actor: Profile | null;
 };
 
-export const SOURCES = ['devpost', 'dorahacks', 'devfolio', 'mlh', 'superteam', 'ethglobal', 'taikai', 'unstop', 'hackerearth', 'hackclub', 'luma', 'zindi', 'linkedin', 'karma', 'opportunitydesk'] as const;
+export const SOURCES = ['devpost', 'dorahacks', 'devfolio', 'mlh', 'superteam', 'ethglobal', 'taikai', 'unstop', 'hackerearth', 'hackclub', 'luma', 'zindi', 'linkedin', 'programs', 'karma', 'opportunitydesk', 'opportunitiesforafricans', 'fundsforcompanies', 'x'] as const;
 
 export const SOURCE_LABEL: Record<Source, string> = {
   devpost: 'Devpost', dorahacks: 'DoraHacks', devfolio: 'Devfolio', mlh: 'MLH', superteam: 'Superteam Earn',
   ethglobal: 'ETHGlobal', taikai: 'Taikai', unstop: 'Unstop', hackerearth: 'HackerEarth', hackclub: 'Hack Club',
   luma: 'Luma', zindi: 'Zindi', linkedin: 'LinkedIn', karma: 'Karma', opportunitydesk: 'Opportunity Desk',
+  programs: 'Official programs', opportunitiesforafricans: 'Opportunities For Africans', fundsforcompanies: 'fundsforCompanies', x: 'X',
 };
 export type Source = (typeof SOURCES)[number];
 
@@ -187,6 +188,22 @@ export type Listing = {
   categories: Category[];
   stack: string[];
 };
+
+/** A post on X, as a search engine returned it. Nobody checked it. */
+export type XPost = {
+  id: string;
+  url: string;
+  author: string;
+  handle: string;
+  postedAt: string;
+  text: string;
+  likes: number | null;
+  money: string | null;
+  deadline: string | null;
+  roundup: boolean;
+  topics: string[];
+};
+export type XResult = { fetchedAt: string; topics: string[]; posts: XPost[]; searchesLeft: number };
 
 export const CATEGORY_LABEL = {
   web3: 'Web3',

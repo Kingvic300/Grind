@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, type ReactNode } from 'react';
 import { Link, useNavigationType } from 'react-router-dom';
 import { PageHead } from '../../components/AppShell';
 import { IconCheck, IconChevronDown, IconClose, IconPlus, IconSearch } from '../../components/Icons';
@@ -14,6 +14,7 @@ import {
   useAddListing,
 } from '../../components/Listing';
 import { CardsSkeleton, Spinner } from '../../components/Loading';
+import { XPosts } from '../../components/XPosts';
 import { useDiscover, useMe, useNow, useSpaces } from '../../lib/hooks';
 import { scrollMemory, useRemembered } from '../../lib/remember';
 import { useSpaceId } from '../../lib/space';
@@ -193,7 +194,23 @@ function ChipRow<T extends string>({
   );
 }
 
+type View = 'listings' | 'x';
+
 export function DiscoverPage() {
+  const [view, setView] = useRemembered<View>('discover.view', 'listings');
+  const tabs = (
+    <div className="segmented discover-tabs" role="group" aria-label="What to browse">
+      {(['listings', 'x'] as View[]).map((v) => (
+        <button type="button" key={v} className={view === v ? 'is-on' : ''} aria-pressed={view === v} onClick={() => setView(v)}>
+          {v === 'x' ? 'X posts' : 'Listings'}
+        </button>
+      ))}
+    </div>
+  );
+  return view === 'x' ? <XPosts tabs={tabs} /> : <Listings tabs={tabs} />;
+}
+
+function Listings({ tabs }: { tabs: ReactNode }) {
   const discover = useDiscover();
   const me = useMe();
   const interests = me.data && hasInterests(me.data) ? me.data : null;
@@ -335,8 +352,8 @@ export function DiscoverPage() {
     setHidden(null);
   };
 
-  if (discover.isPending) return <CardsSkeleton label={`Collecting hackathons from ${SOURCES.length} sites`} />;
-  if (discover.isError) return <div className="page-error" role="alert">{discover.error.message}</div>;
+  if (discover.isPending) return <>{tabs}<CardsSkeleton label={`Collecting hackathons from ${SOURCES.length} sites`} /></>;
+  if (discover.isError) return <>{tabs}<div className="page-error" role="alert">{discover.error.message}</div></>;
 
   const failed = discover.data.sources.filter((s) => !s.ok);
   const count = (pred: (h: Listing) => boolean, skip: Skip) =>
@@ -350,6 +367,8 @@ export function DiscoverPage() {
         title="Discover"
         sub={`Open hackathons, bounties and grants from ${discover.data.sources.length} sites. Adding one puts it in ${listName}.`}
       />
+
+      {tabs}
 
       {failed.length > 0 && <p className="form-error" role="status">{failed.map((s) => s.error).join(' ')} The other sources are shown.</p>}
       {error && <p className="form-error" role="alert">{error}</p>}

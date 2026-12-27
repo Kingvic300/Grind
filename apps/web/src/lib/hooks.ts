@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { API_URL, ApiError, api } from './api';
 import { useSpaceId } from './space';
-import type { Activity, Comment, DiscoverResult, Goal, GoalInput, Hackathon, HackathonInput, InvitePreview, Note, NoteInput, ScanResult, Space, Stats, Task, User, UserUpdate } from './types';
+import type { Activity, Comment, DiscoverResult, Goal, GoalInput, Hackathon, HackathonInput, InvitePreview, Note, NoteInput, ScanResult, Space, Stats, Task, User, UserUpdate, XResult } from './types';
 
 const ME = ['me'];
 const HACKATHONS = ['hackathons'];
@@ -221,6 +221,17 @@ export function useDiscover() {
     },
   });
   return { ...query, outdated: Boolean(query.data && isOutdated(query.data)) };
+}
+
+/** Grant posts on X, or posts for a typed search. A new search spends a credit, so nothing refetches on its own. */
+export function useXPosts(query: string) {
+  return useQuery({
+    queryKey: ['x-posts', query],
+    queryFn: () => api<XResult>(`/discover/x${query ? `?q=${encodeURIComponent(query)}` : ''}`),
+    staleTime: 60 * 60_000,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
 }
 
 /** Reads a hackathon's details from a pasted link, to fill the Add hackathon form. */

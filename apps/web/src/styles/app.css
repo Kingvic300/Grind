@@ -165,6 +165,10 @@ img.is-fit { object-fit: contain !important; padding: 5px; background: var(--sur
 .source-zindi { background: #eaf6e0; color: #3f6b12; }
 .source-karma { background: #e4f7ee; color: #146145; }
 .source-opportunitydesk { background: #fdeee6; color: #9a3d12; }
+.source-programs { background: #e8ecf5; color: #2c3a66; }
+.source-opportunitiesforafricans { background: #fff0e0; color: #8f4700; }
+.source-fundsforcompanies { background: #e3f6f6; color: #0d6b6b; }
+.source-x { background: #e9eaee; color: #1d1f27; }
 .source-linkedin { background: #e5f0fa; color: #0a5aa0; }
 .discover-foot { margin-top: 18px; }
 .listing-badges { display: flex; flex-wrap: wrap; gap: 5px; }
@@ -182,6 +186,20 @@ img.is-fit { object-fit: contain !important; padding: 5px; background: var(--sur
 .due-warm { background: var(--accent-soft); color: var(--accent-ink); }
 .due-calm { background: var(--bg); color: var(--ink-2); border: 1px solid var(--line); }
 
+.discover-tabs { margin-bottom: 16px; }
+.x-search { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 8px; }
+.x-search .btn { height: 42px; }
+.x-note { margin-bottom: 14px; }
+.x-topics { margin-bottom: 16px; }
+.x-posts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: 14px; align-items: start; }
+.x-post { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 16px; display: grid; gap: 10px; min-width: 0; }
+.x-post header { display: grid; gap: 2px; min-width: 0; }
+.x-post h2 { font-size: 16px; overflow-wrap: anywhere; }
+.x-post header p, .x-post footer { font-size: 13.5px; color: var(--muted); }
+.x-text { font-size: 14.5px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
+.x-text.is-short { display: -webkit-box; -webkit-line-clamp: 8; -webkit-box-orient: vertical; overflow: hidden; }
+.x-post footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.x-post .link { justify-self: start; }
 .discover-bar { display: grid; grid-template-columns: minmax(180px, 1fr) repeat(4, auto); gap: 10px; margin-bottom: 12px; }
 .discover-bar select { width: 100%; min-width: 0; max-width: 230px; height: 42px; text-overflow: ellipsis; }
 .discover-bar select.is-on { border-color: var(--ink); font-weight: 600; }

@@ -4,6 +4,7 @@
  */
 import { findDay } from './dates';
 import { decodeEntities, plain } from './enrich';
+import { regionOf } from './region';
 import { clean, get, https, iso, type RawListing } from './sources';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -83,9 +84,9 @@ export async function fetchKarma(): Promise<RawListing[]> {
   return out;
 }
 
-// ---------- Opportunity Desk ----------
+// ---------- Blogs that post open grants ----------
 
-export type OpportunityPost = {
+export type BlogPost = {
   id: number;
   date: string;
   link: string;
@@ -94,51 +95,103 @@ export type OpportunityPost = {
   categories?: number[];
 };
 
-const OD_GRANTS = 30;
-/** The site's region categories. "America" is left out: it covers both continents. */
+type Blog = {
+  source: 'opportunitydesk' | 'opportunitiesforafricans' | 'fundsforcompanies';
+  /** WordPress endpoint, with the filter that picks grant posts. */
+  posts: string;
+  /** Titles to keep, when the filter lets other posts through. */
+  only?: RegExp;
+  /** Where applicants must be, when the post tells. */
+  place: (post: BlogPost, title: string) => string | null;
+};
+
+const FIELDS = '_fields=id,date,link,title,content,categories';
+/** Opportunity Desk's region categories. "America" gives no place: it covers both continents. */
 const OD_REGIONS: Record<number, string | null> = { 21738: 'Africa', 21739: 'Asia', 21740: 'Europe', 21743: 'Oceania', 21742: null };
+
+export const BLOGS: Record<Blog['source'], Blog> = {
+  opportunitydesk: {
+    source: 'opportunitydesk',
+    posts: `https://opportunitydesk.org/wp-json/wp/v2/posts?categories=30&per_page=50&${FIELDS}`,
+    place: (p) => {
+      const regions = (p.categories ?? []).filter((c) => c in OD_REGIONS);
+      return regions.length === 1 ? OD_REGIONS[regions[0]] : null;
+    },
+  },
+  // Its grants category is no longer used, so this searches and drops study programs by title.
+  opportunitiesforafricans: {
+    source: 'opportunitiesforafricans',
+    posts: `https://www.opportunitiesforafricans.com/wp-json/wp/v2/posts?search=grant&per_page=50&${FIELDS}`,
+    only: /^(?!.*\b(?:fellowships?|scholarships?|summer school|conference|visiting|training|leaders program)\b).*(?:\bgrants?\b|\bprize\b|\bfund(?:s|ing)?\b|\baward\b|equity-free)/i,
+    place: () => 'Africa',
+  },
+  fundsforcompanies: {
+    source: 'fundsforcompanies',
+    posts: `https://fundsforcompanies.fundsforngos.org/wp-json/wp/v2/posts?per_page=50&${FIELDS}`,
+    // "ELEVATE Startup Grant Program (India)"
+    place: (_, title) => {
+      const inside = title.match(/\(([^()]+)\)\s*$/)?.[1] ?? title.match(/\bfor (Indian|African) /)?.[1].replace('Indian', 'India').replace('African', 'Africa');
+      return inside && regionOf(inside, inside) ? inside : null;
+    },
+  },
+};
+
 /** A grant with no closing date stays listed this long after its post. */
 const ROLLING_MS = 120 * DAY_MS;
 
 /** A post about one grant, or null for roundups, reminders and grants that closed. */
-export function opportunityListing(p: OpportunityPost, now = Date.now()): RawListing | null {
+export function blogListing(blog: Blog, p: BlogPost, now = Date.now()): RawListing | null {
   const text = plain(p.content.rendered, { keepLines: true });
   // Posts about a single grant open with "Deadline: January 25, 2027". Roundups do not.
-  const deadline = text.match(/^\s*Deadlines?:\s*([^\n]{1,80})/i)?.[1];
+  const deadline = text.match(/^\s*(?:Application )?Deadlines?(?: Date)?\s*:\s*([^\n]{1,80})/i)?.[1];
   if (!deadline) return null;
   const endDate = findDay(deadline);
   if (endDate ? endDate < new Date(now).toISOString().slice(0, 10) : !/rolling|open|ongoing/i.test(deadline) || now - Date.parse(p.date) > ROLLING_MS) return null;
 
   const title = decodeEntities(p.title.rendered).replace(/\s+/g, ' ').trim();
-  if (/hours left|final call|closing soon/i.test(title)) return null;
+  if (/hours left|final call|closing soon/i.test(title) || (blog.only && !blog.only.test(title))) return null;
   // "Innovation Fund 2027 (up to £250,000)"
   const amount = title.match(/\s*\(([^()]*(?:[$€£₦₹]|\b[A-Z]{3}\b)[^()]*)\)\s*$/);
   const money = amount && /\d/.test(amount[1]) ? amount[1].trim() : null;
-  const regions = (p.categories ?? []).filter((c) => c in OD_REGIONS);
-  const region = regions.length === 1 ? OD_REGIONS[regions[0]] : null;
   return {
-    id: `opportunitydesk:${p.id}`,
-    source: 'opportunitydesk',
+    id: `${blog.source}:${p.id}`,
+    source: blog.source,
     kind: 'grant',
     name: money ? title.slice(0, amount!.index).trim() : title,
     organizer: null,
     url: p.link,
     format: 'ONLINE',
-    location: region,
+    location: blog.place(p, title),
     startDate: null,
     endDate,
     registrationDeadline: null,
     submissionDeadline: null,
-    prize: money ? `${money[0].toUpperCase()}${money.slice(1)}${/[a-z]{4,}$/i.test(money) ? '' : ' grant'}` : null,
+    prize: money ? `${money[0].toUpperCase()}${money.slice(1)}${/[a-z]{4,}$|grant/i.test(money) ? '' : ' grant'}` : null,
     tags: ['Grant'],
     imageUrl: null,
     inlineDescription: p.content.rendered,
   };
 }
 
-/** Public posts about open grants, many of them for Africa. */
-export async function fetchOpportunityDesk(): Promise<RawListing[]> {
-  const res = await get(`https://opportunitydesk.org/wp-json/wp/v2/posts?categories=${OD_GRANTS}&per_page=50&_fields=id,date,link,title,content,categories`);
-  const posts = (await res.json()) as OpportunityPost[];
-  return posts.map((p) => opportunityListing(p)).filter((h): h is RawListing => h !== null);
+/** Public posts about open grants. */
+export async function fetchBlog(source: Blog['source']): Promise<RawListing[]> {
+  const blog = BLOGS[source];
+  const posts = (await (await get(blog.posts)).json()) as BlogPost[];
+  return posts.map((p) => blogListing(blog, p)).filter((h): h is RawListing => h !== null);
+}
+
+// ---------- The same grant on two sites ----------
+
+const FILLER = new Set(['the', 'and', 'for', 'of', 'in', 'to', 'a', 'an', 'by', 'on', 'grant', 'grants', 'program', 'programme', 'call', 'apply', 'open']);
+const words = (name: string) =>
+  new Set(name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 && !FILLER.has(w) && !/^20\d\d$/.test(w)));
+
+/**
+ * Blogs reword titles, so two grants closing on the same day match when most words of the shorter
+ * name are shared. Without a closing date there is less to go on, so the name must hold more words.
+ */
+export function sameGrant(a: RawListing, b: RawListing): boolean {
+  if (a.kind !== 'grant' || b.kind !== 'grant' || a.source === b.source || a.endDate !== b.endDate) return false;
+  const [x, y] = [words(a.name), words(b.name)].sort((p, q) => p.size - q.size);
+  return x.size >= (a.endDate ? 2 : 3) && [...x].filter((w) => y.has(w)).length / x.size >= 0.7;
 }
