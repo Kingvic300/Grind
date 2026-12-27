@@ -163,12 +163,15 @@ img.is-fit { object-fit: contain !important; padding: 5px; background: var(--sur
 .source-hackclub { background: #ffe8ea; color: #b4232f; }
 .source-luma { background: #fdeaf5; color: #a01f6b; }
 .source-zindi { background: #eaf6e0; color: #3f6b12; }
+.source-karma { background: #e4f7ee; color: #146145; }
+.source-opportunitydesk { background: #fdeee6; color: #9a3d12; }
 .source-linkedin { background: #e5f0fa; color: #0a5aa0; }
 .discover-foot { margin-top: 18px; }
 .listing-badges { display: flex; flex-wrap: wrap; gap: 5px; }
 .kind { font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; padding: 2px 7px; border-radius: 6px; }
 .kind-web3 { background: var(--ink); color: #fff; }
 .kind-bounty { background: #fff4d6; color: #8a5a00; }
+.kind-grant { background: #dff5e6; color: #17663a; }
 .listing-desc { font-size: 14px; color: var(--muted); line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .chip-topic { background: var(--accent-soft); border-color: transparent; color: var(--accent-ink); }
 .chip-stack { font-family: var(--font-mono); font-size: 11.5px; }
@@ -229,6 +232,10 @@ img.is-fit { object-fit: contain !important; padding: 5px; background: var(--sur
 .segmented button { border-radius: 0; margin-left: -1px; }
 .segmented button:first-child { border-radius: 999px 0 0 999px; margin-left: 0; }
 .segmented button:last-child { border-radius: 0 999px 999px 0; }
+.prize-filter { display: grid; gap: 10px; min-width: 0; }
+.prize-min { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13.5px; color: var(--muted); }
+.prize-min input { width: 140px; height: 36px; padding: 0 11px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); color: var(--ink); font-size: 14px; font-variant-numeric: tabular-nums; }
+.prize-min input:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .hide-viewed { font-size: 14px; }
 .hide-viewed b { font-size: 12px; font-weight: 600; color: var(--muted); }
 .hide-viewed:has(input:disabled) { cursor: not-allowed; color: var(--muted); }

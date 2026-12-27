@@ -142,12 +142,12 @@ export type Activity = {
   actor: Profile | null;
 };
 
-export const SOURCES = ['devpost', 'dorahacks', 'devfolio', 'mlh', 'superteam', 'ethglobal', 'taikai', 'unstop', 'hackerearth', 'hackclub', 'luma', 'zindi', 'linkedin'] as const;
+export const SOURCES = ['devpost', 'dorahacks', 'devfolio', 'mlh', 'superteam', 'ethglobal', 'taikai', 'unstop', 'hackerearth', 'hackclub', 'luma', 'zindi', 'linkedin', 'karma', 'opportunitydesk'] as const;
 
 export const SOURCE_LABEL: Record<Source, string> = {
   devpost: 'Devpost', dorahacks: 'DoraHacks', devfolio: 'Devfolio', mlh: 'MLH', superteam: 'Superteam Earn',
   ethglobal: 'ETHGlobal', taikai: 'Taikai', unstop: 'Unstop', hackerearth: 'HackerEarth', hackclub: 'Hack Club',
-  luma: 'Luma', zindi: 'Zindi', linkedin: 'LinkedIn',
+  luma: 'Luma', zindi: 'Zindi', linkedin: 'LinkedIn', karma: 'Karma', opportunitydesk: 'Opportunity Desk',
 };
 export type Source = (typeof SOURCES)[number];
 
@@ -167,8 +167,8 @@ export type Region = keyof typeof REGION_LABEL;
 export type Listing = {
   id: string;
   source: Source;
-  /** A bounty is a paid task with a deadline, not an event. Only Superteam Earn has them. */
-  kind: 'hackathon' | 'bounty';
+  /** A bounty is a paid task with a deadline, and a grant is funding to apply for. Neither is an event. */
+  kind: 'hackathon' | 'bounty' | 'grant';
   /** Null when the place is unknown, or there is none. */
   region: Region | null;
   name: string;

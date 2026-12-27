@@ -7,9 +7,9 @@
 export type Source =
   | 'devpost' | 'dorahacks' | 'devfolio' | 'mlh'
   | 'superteam' | 'ethglobal' | 'taikai' | 'unstop' | 'hackerearth' | 'hackclub'
-  | 'luma' | 'zindi' | 'linkedin';
-/** A bounty is a paid task with a deadline, not an event. Superteam Earn lists both. */
-export type ListingKind = 'hackathon' | 'bounty';
+  | 'luma' | 'zindi' | 'linkedin' | 'karma' | 'opportunitydesk';
+/** A bounty is a paid task with a deadline, and a grant is funding to apply for. Neither is an event. */
+export type ListingKind = 'hackathon' | 'bounty' | 'grant';
 export type ListingFormat = 'ONLINE' | 'IN_PERSON' | 'HYBRID';
 
 export type Listing = {
@@ -53,6 +53,7 @@ export type RawListing = Omit<Listing, 'description' | 'categories' | 'stack' | 
 
 import type { Category } from './classify';
 import type { Region } from './region';
+import { fetchKarma, fetchOpportunityDesk } from './grants';
 import { fetchLinkedIn, linkedInEnabled } from './linkedin';
 import { fetchLuma } from './luma';
 
@@ -161,7 +162,8 @@ export function devpostListing(h: DevpostItem): RawListing {
     endDate: end,
     registrationDeadline: null,
     submissionDeadline: null,
-    prize: prize && prize !== '$0' ? `${prize} in prizes` : null,
+    // Hosts without a prize show up as "$0" or "₹ 0".
+    prize: prize && /[1-9]/.test(prize) ? `${prize} in prizes` : null,
     tags: (h.themes ?? []).map((t) => t.name),
     imageUrl: https(h.thumbnail_url),
   };
@@ -465,14 +467,51 @@ async function superteamBounties(): Promise<RawListing[]> {
     }));
 }
 
-/** Superteam Earn: Solana hackathons and open bounties. Either half may fail alone. */
+export type SuperteamGrant = {
+  slug: string;
+  title: string;
+  minReward?: number | null;
+  maxReward?: number | null;
+  token?: string | null;
+  logo?: string | null;
+  sponsor?: { name?: string; logo?: string | null } | null;
+};
+
+export function superteamGrant(g: SuperteamGrant): RawListing {
+  const [min, max, token] = [g.minReward ?? 0, g.maxReward ?? 0, g.token || 'USDC'];
+  const n = (v: number) => v.toLocaleString('en-US');
+  // "The Touching Grass Fund (Nigeria)", "Solana Foundation Nigeria Grants"
+  const country = g.title.match(/\(([^()]+)\)\s*$/)?.[1] ?? g.title.match(/^(?:Solana Foundation|La Familia) (.+) Grants$/)?.[1] ?? null;
+  return {
+    id: `superteam:grant:${g.slug}`,
+    source: 'superteam',
+    kind: 'grant',
+    name: g.title.trim(),
+    organizer: clean(g.sponsor?.name),
+    url: `${SUPERTEAM}/earn/grants/${encodeURIComponent(g.slug)}/`,
+    format: 'ONLINE',
+    location: country,
+    country,
+    startDate: null,
+    endDate: null,
+    registrationDeadline: null,
+    submissionDeadline: null,
+    prize: max <= 0 ? null : min === max ? `${n(max)} ${token} grant` : min > 0 ? `${n(min)} to ${n(max)} ${token} grant` : `Up to ${n(max)} ${token} grant`,
+    tags: ['Solana', 'Grant'],
+    imageUrl: https(g.logo ?? g.sponsor?.logo),
+  };
+}
+
+async function superteamGrants(): Promise<RawListing[]> {
+  const data = (await (await get(`${SUPERTEAM}/api/grants`)).json()) as SuperteamGrant[];
+  return (Array.isArray(data) ? data : []).filter((g) => g.slug && g.title).map(superteamGrant);
+}
+
+/** Superteam Earn: Solana hackathons, open bounties and grants. Any part may fail alone. */
 export async function fetchSuperteam(): Promise<RawListing[]> {
-  const [hackathons, bounties] = await Promise.allSettled([superteamHackathons(Date.now()), superteamBounties()]);
-  if (hackathons.status === 'rejected' && bounties.status === 'rejected') throw hackathons.reason;
-  return [
-    ...(hackathons.status === 'fulfilled' ? hackathons.value : []),
-    ...(bounties.status === 'fulfilled' ? bounties.value : []),
-  ];
+  const parts = await Promise.allSettled([superteamHackathons(Date.now()), superteamBounties(), superteamGrants()]);
+  if (parts.every((p) => p.status === 'rejected')) throw (parts[0] as PromiseRejectedResult).reason;
+  return parts.flatMap((p) => (p.status === 'fulfilled' ? p.value : []));
 }
 
 // ---------- ETHGlobal ----------
@@ -805,8 +844,10 @@ export const SOURCES: Record<Source, { label: string; fetch: () => Promise<RawLi
   hackerearth: { label: 'HackerEarth', fetch: fetchHackerEarth },
   hackclub: { label: 'Hack Club', fetch: fetchHackClub },
   zindi: { label: 'Zindi', fetch: fetchZindi },
-  // Arrow functions, because luma.ts and linkedin.ts import this file and may not have loaded yet here.
+  // Arrow functions, because luma.ts, linkedin.ts and grants.ts import this file and may not have loaded yet here.
   luma: { label: 'Luma', fetch: () => fetchLuma() },
+  karma: { label: 'Karma', fetch: () => fetchKarma() },
+  opportunitydesk: { label: 'Opportunity Desk', fetch: () => fetchOpportunityDesk() },
   // Off until TAVILY_API_KEY is set.
   linkedin: { label: 'LinkedIn', fetch: () => fetchLinkedIn(), enabled: () => linkedInEnabled() },
 };

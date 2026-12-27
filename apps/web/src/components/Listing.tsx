@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useHackathons, useSaveHackathon } from '../lib/hooks';
-import { formatMoment } from '../lib/time';
+import { formatMoment, formatRange } from '../lib/time';
 import { SOURCE_LABEL, type HackathonInput, type Listing } from '../lib/types';
 import { IconCheck, IconExternal, IconPlus } from './Icons';
 import { Spinner } from './Loading';
@@ -19,14 +19,18 @@ export const toDay = (day: string | null) => (day ? `${day}T00:00:00.000Z` : nul
 /** Where a listing's details page lives. Ids hold ":" and "/", so they are encoded. */
 export const listingPath = (id: string) => `/app/discover/${encodeURIComponent(id)}`;
 
+/** The listing's days in words. Many grants take applications all year. */
+export const datesOf = (h: Listing) =>
+  h.kind === 'grant' && !h.startDate && !h.endDate ? 'No closing date' : formatRange(toDay(h.startDate), toDay(h.endDate));
+
 export type Closing = { label: string; at: number };
 
 /** The next thing that closes: registration, submission, or the event itself. */
 export function nextClose(h: Listing, now: number): Closing | null {
   const options: Closing[] = [];
   if (h.registrationDeadline) options.push({ label: 'Registration closes', at: Date.parse(h.registrationDeadline) });
-  if (h.submissionDeadline) options.push({ label: 'Submission closes', at: Date.parse(h.submissionDeadline) });
-  if (h.endDate) options.push({ label: 'Ends', at: Date.parse(`${h.endDate}T23:59:59Z`) });
+  if (h.submissionDeadline) options.push({ label: h.kind === 'grant' ? 'Applications close' : 'Submission closes', at: Date.parse(h.submissionDeadline) });
+  if (h.endDate) options.push({ label: h.kind === 'grant' ? 'Applications close' : 'Ends', at: Date.parse(`${h.endDate}T23:59:59Z`) });
   return options.filter((o) => o.at > now).sort((a, b) => a.at - b.at)[0] ?? null;
 }
 
@@ -55,7 +59,7 @@ function toInput(h: Listing): HackathonInput {
     submissionDeadline: h.submissionDeadline,
     status: 'INTERESTED',
     techStack: h.stack.slice(0, 30),
-    notes: [h.prize, `Found on ${SOURCE_LABEL[h.source]}${h.kind === 'bounty' ? ' (bounty)' : ''}.`].filter(Boolean).join('. '),
+    notes: [h.prize, `Found on ${SOURCE_LABEL[h.source]}${h.kind === 'hackathon' ? '' : ` (${h.kind})`}.`].filter(Boolean).join('. '),
   };
 }
 
@@ -109,11 +113,12 @@ export function DeadlineTag({ closing, now }: { closing: Closing | null; now: nu
 /** Only what sets a listing apart. Most are Web2 hackathons, so those get no badge. */
 export function Badges({ h, match, viewed, source = false }: { h: Listing; match: boolean; viewed: boolean; source?: boolean }) {
   const web3 = h.categories.includes('web3');
-  if (!source && !web3 && !match && !viewed && h.kind !== 'bounty') return null;
+  if (!source && !web3 && !match && !viewed && h.kind === 'hackathon') return null;
   return (
     <span className="listing-badges">
       {source && <span className={`source source-${h.source}`}>{SOURCE_LABEL[h.source]}</span>}
       {h.kind === 'bounty' && <span className="kind kind-bounty">Bounty</span>}
+      {h.kind === 'grant' && <span className="kind kind-grant">Grant</span>}
       {web3 && <span className="kind kind-web3">Web3</span>}
       {match && <span className="kind kind-match">Matches you</span>}
       {viewed && <span className="kind kind-viewed">Viewed</span>}

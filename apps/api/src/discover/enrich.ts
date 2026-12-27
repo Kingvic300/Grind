@@ -1,6 +1,6 @@
 import { classify, formatFromText } from './classify';
 import { regionOf } from './region';
-import { clean, get, type Listing, type RawListing } from './sources';
+import { clean, get, nextData, type Listing, type RawListing } from './sources';
 
 /** Long enough for the full text in the details dialog, short enough to keep the list response small. */
 const DESCRIPTION_CHARS = 4000;
@@ -89,6 +89,11 @@ const LINES = { keepLines: true };
 /** Fetches the long description for one listing from its own page or API. */
 async function describe(h: RawListing): Promise<string> {
   if (h.inlineDescription) return plain(h.inlineDescription, LINES);
+  if (h.source === 'superteam' && h.kind === 'grant') {
+    const page = await pageText(h.url);
+    const grant = nextData<{ props?: { pageProps?: { grant?: { description?: string } } } }>(page)?.props?.pageProps?.grant;
+    return plain(grant?.description ?? metaDescription(page), LINES);
+  }
   switch (h.source) {
     case 'dorahacks': {
       const uname = h.url.split('/hackathon/')[1];
@@ -160,15 +165,19 @@ export async function enrich(raw: RawListing[], known: Map<string, string>): Pro
   return mapLimit(raw, CONCURRENCY, async (h) => {
     let text = known.get(h.id) ?? '';
     if (!known.has(h.id)) {
-      const found = h.source === 'luma' ? await describeLuma(h) : await describe(h).catch(() => '');
+      // Superteam slows down when many grant pages are read at once, so a missed one is tried again next refresh.
+      const found = h.source === 'luma' ? await describeLuma(h) : await describe(h).catch(() => (h.kind === 'grant' ? undefined : ''));
       if (found !== undefined) known.set(h.id, found);
       text = found ?? '';
     }
     const { inlineDescription: _inline, country, timeZone, ...rest } = h;
-    const haystack = [h.name, h.organizer, ...h.tags, text.slice(0, CLASSIFY_CHARS)].filter(Boolean).join(' . ');
+    const haystack = [h.name, h.organizer, ...h.tags, text.slice(0, CLASSIFY_CHARS)].filter(Boolean).join(' . ')
+      // The university in Zurich, not the coin.
+      .replace(/\bETH(?= (?:Z[uü]rich|for Development)\b)|\bETH4D\b/g, '');
     const { categories, stack } = classify(haystack);
     const short = text.length > DESCRIPTION_CHARS ? `${text.slice(0, DESCRIPTION_CHARS).replace(/\s+\S*$/, '')}…` : text;
-    const format = formatFromText([h.name, ...h.tags, text.slice(0, CLASSIFY_CHARS)].join(' . '), h.format);
+    // A grant's text may mention in-person events it pays for, but people apply online.
+    const format = h.kind === 'grant' ? h.format : formatFromText([h.name, ...h.tags, text.slice(0, CLASSIFY_CHARS)].join(' . '), h.format);
     // Not `clean`, which would fold the line breaks into spaces.
     return { ...rest, kind: h.kind ?? 'hackathon', region: regionOf(country, h.location, timeZone), format, description: short.trim() || null, categories, stack };
   });

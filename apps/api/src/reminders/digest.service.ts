@@ -46,7 +46,7 @@ export class DigestService {
       take: 500,
     });
     if (!users.length) return;
-    // The digest is about events, so Superteam bounties stay out of it.
+    // The digest is about events, so bounties and grants stay out of it.
     const listings = await this.discover.list().then((r) => r.hackathons.filter((h) => h.kind === 'hackathon')).catch(() => [] as Listing[]);
     for (const user of users) {
       try {

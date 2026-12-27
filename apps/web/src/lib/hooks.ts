@@ -200,7 +200,7 @@ export function useDeleteHackathon() {
   });
 }
 
-/** Open and upcoming hackathons from public sites, plus Superteam Earn bounties. */
+/** Open and upcoming hackathons from public sites, plus bounties and grants. */
 const discoverQuery = { queryKey: ['discover'], queryFn: () => api<DiscoverResult>('/discover'), staleTime: 10 * 60_000 };
 
 /** The API refreshes every 30 minutes. Anything older is the copy it saved before it went to sleep. */

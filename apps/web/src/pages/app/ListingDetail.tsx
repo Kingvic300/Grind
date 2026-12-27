@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { IconChevronLeft } from '../../components/Icons';
-import { Badges, DAY, ListingActions, ListingImage, nextClose, relative, toDay, useAddListing } from '../../components/Listing';
+import { Badges, DAY, ListingActions, ListingImage, nextClose, relative, datesOf, useAddListing } from '../../components/Listing';
 import { Bone } from '../../components/Loading';
 import { useDiscover, useMe, useNow } from '../../lib/hooks';
 import { useViewedListings } from '../../lib/viewed';
-import { formatMoment, formatRange } from '../../lib/time';
+import { formatMoment } from '../../lib/time';
 import { CATEGORY_LABEL, FORMAT_LABEL, SOURCE_LABEL, hasInterests, matchesInterests } from '../../lib/types';
 
 /** Goes back to Discover the way the person came, so filters and scroll position stay. */
@@ -182,7 +182,7 @@ export function ListingDetailPage() {
   const interests = me.data && hasInterests(me.data) ? me.data : null;
   const deadlines = [
     h.registrationDeadline && { label: 'Registration closes', at: h.registrationDeadline },
-    h.submissionDeadline && { label: 'Submission closes', at: h.submissionDeadline },
+    h.submissionDeadline && { label: h.kind === 'grant' ? 'Applications close' : 'Submission closes', at: h.submissionDeadline },
   ].filter((d): d is { label: string; at: string } => Boolean(d));
   const topics = h.categories.filter((c) => c !== 'web3');
   const tags = h.tags.filter((t) => !h.stack.some((s) => s.toLowerCase() === t.toLowerCase()));
@@ -208,7 +208,7 @@ export function ListingDetailPage() {
         ))}
         <div>
           <dt>Listed on</dt>
-          <dd>{SOURCE_LABEL[h.source]}{h.kind === 'bounty' ? ' (bounty)' : ''}</dd>
+          <dd>{SOURCE_LABEL[h.source]}{h.kind === 'hackathon' ? '' : ` (${h.kind})`}</dd>
         </div>
       </dl>
       <p className="hint lp-updated">Updated {formatMoment(discover.data.fetchedAt)}. {h.description ? 'Check the event page before you commit.' : `${SOURCE_LABEL[h.source]} does not share a description with Grind, so open the site for the full brief.`}</p>
@@ -231,7 +231,7 @@ export function ListingDetailPage() {
         <dl className="lp-stats">
           <div>
             <dt>Dates</dt>
-            <dd>{formatRange(toDay(h.startDate), toDay(h.endDate))}</dd>
+            <dd>{datesOf(h)}</dd>
           </div>
           <div>
             <dt>Where</dt>
@@ -239,7 +239,7 @@ export function ListingDetailPage() {
           </div>
           {h.prize && (
             <div>
-              <dt>Prizes</dt>
+              <dt>{h.kind === 'grant' ? 'Funding' : 'Prizes'}</dt>
               <dd className="lp-prize">{h.prize}</dd>
             </div>
           )}

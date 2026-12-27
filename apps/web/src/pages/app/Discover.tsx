@@ -5,12 +5,12 @@ import { IconCheck, IconChevronDown, IconClose, IconPlus, IconSearch } from '../
 import {
   Badges,
   DAY,
+  datesOf,
   DeadlineTag,
   ListingActions,
   ListingImage,
   listingPath,
   nextClose,
-  toDay,
   useAddListing,
 } from '../../components/Listing';
 import { CardsSkeleton, Spinner } from '../../components/Loading';
@@ -18,7 +18,8 @@ import { useDiscover, useMe, useNow, useSpaces } from '../../lib/hooks';
 import { scrollMemory, useRemembered } from '../../lib/remember';
 import { useSpaceId } from '../../lib/space';
 import { useViewedListings } from '../../lib/viewed';
-import { formatMoment, formatRange } from '../../lib/time';
+import { MAIN_CURRENCIES, currencyLabel, currencySymbol, parsePrize } from '../../lib/prize';
+import { formatMoment } from '../../lib/time';
 import {
   CATEGORY_LABEL,
   FORMATS,
@@ -44,10 +45,12 @@ const URGENT_MIN_RESULTS = 10;
 
 type Kind = 'all' | 'web3' | 'web2';
 type Place = 'any' | Region | 'unknown';
-type Show = 'all' | 'hackathon' | 'bounty';
+type Show = 'all' | Listing['kind'];
+/** Any prize, any stated amount, or one currency code. */
+type Prize = 'all' | 'any' | (string & {});
 type Sort = 'closing' | 'starting' | 'name';
 type Window = 'any' | '3' | '7' | '30' | '90';
-type Skip = 'show' | 'kind' | 'topics' | 'place' | 'stacks' | 'sources' | 'format';
+type Skip = 'show' | 'kind' | 'topics' | 'place' | 'stacks' | 'sources' | 'format' | 'prize';
 
 const WINDOWS: { value: Window; label: string }[] = [
   { value: 'any', label: 'Any time' },
@@ -57,13 +60,16 @@ const WINDOWS: { value: Window; label: string }[] = [
   { value: '90', label: 'In 3 months' },
 ];
 
+const SHOW_LABEL: Record<Show, string> = { all: 'All', hackathon: 'Hackathons', bounty: 'Bounties', grant: 'Grants' };
+
 const PLACES: Place[] = ['any', ...(Object.keys(REGION_LABEL) as Region[]), 'unknown'];
 const placeLabel = (p: Place) => (p === 'any' ? 'Anywhere' : p === 'unknown' ? 'Place unknown' : REGION_LABEL[p]);
 
-/** Online events can be joined from any region, so picking one keeps them. */
+/** Online events can be joined from any region, so picking one keeps them. Grants are often for one region only. */
 const inPlace = (h: Listing, place: Place) => {
   if (place === 'any') return true;
   if (place === 'unknown') return h.format !== 'ONLINE' && !h.region;
+  if (h.kind === 'grant' && h.region) return h.region === place;
   return h.format === 'ONLINE' || h.region === place;
 };
 
@@ -107,7 +113,7 @@ function ListingCard({ h, added, onAdd, busy, ready, now, match, viewed, onView 
       </div>
 
       <p className="listing-meta">
-        {formatRange(toDay(h.startDate), toDay(h.endDate))}
+        {datesOf(h)}
         {' · '}
         {h.location ?? FORMAT_LABEL[h.format]}
       </p>
@@ -210,6 +216,8 @@ export function DiscoverPage() {
   const [sources, setSources] = useRemembered<Set<Source>>('discover.sources', new Set());
   const [format, setFormat] = useRemembered<Format | 'ALL'>('discover.format', 'ALL');
   const [within, setWithin] = useRemembered<Window>('discover.within', 'any');
+  const [prize, setPrize] = useRemembered<Prize>('discover.prize', 'all');
+  const [minPrize, setMinPrize] = useRemembered('discover.minPrize', '');
   const [sort, setSort] = useRemembered<Sort>('discover.sort', 'closing');
   const [showAllStack, setShowAllStack] = useRemembered('discover.showAllStack', false);
   const [moreOpen, setMoreOpen] = useRemembered('discover.moreOpen', false);
@@ -234,6 +242,26 @@ export function DiscoverPage() {
     return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([t]) => t);
   }, [all]);
 
+  const prizes = useMemo(() => new Map(all.map((h) => [h.id, parsePrize(h.prize)])), [all]);
+  const currencies = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const amounts of prizes.values()) for (const c of amounts.keys()) counts.set(c, (counts.get(c) ?? 0) + 1);
+    const others = [...counts.keys()].filter((c) => !MAIN_CURRENCIES.includes(c)).sort((a, b) => counts.get(b)! - counts.get(a)! || a.localeCompare(b));
+    return [...MAIN_CURRENCIES, ...others];
+  }, [prizes]);
+  const least = Number(minPrize) || 0;
+  // Amounts are compared within one currency only, so no exchange rate is guessed.
+  const pays = (h: Listing, p: Prize, min = 0) => {
+    if (p === 'all') return true;
+    const amounts = prizes.get(h.id);
+    return p === 'any' ? Boolean(amounts?.size) : (amounts?.get(p) ?? 0) >= Math.max(min, Number.MIN_VALUE);
+  };
+  const pickPrize = (p: Prize) => {
+    setPrize(p);
+    // 10,000 rupees and 10,000 dollars are far apart, so the minimum starts over.
+    if (p !== prize) setMinPrize('');
+  };
+
   // Every filter except the one being counted, so chip counts show what clicking would give.
   const matches = (h: Listing, skip?: Skip) => {
     if (showForYou && interests && !matchesInterests(h, interests)) return false;
@@ -245,6 +273,7 @@ export function DiscoverPage() {
     if (skip !== 'topics' && topics.size && ![...topics].some((t) => h.categories.includes(t))) return false;
     if (skip !== 'stacks' && stacks.size && ![...stacks].some((t) => h.stack.includes(t))) return false;
     if (skip !== 'sources' && sources.size && !sources.has(h.source)) return false;
+    if (skip !== 'prize' && !pays(h, prize, least)) return false;
     if (skip !== 'format' && format !== 'ALL' && h.format !== format) return false;
     if (skip !== 'place' && !inPlace(h, place)) return false;
     if (within !== 'any') {
@@ -279,8 +308,13 @@ export function DiscoverPage() {
     ...(within !== 'any' ? [{ key: 'within', label: `Closes ${WINDOWS.find((w) => w.value === within)!.label.toLowerCase()}`, clear: () => setWithin('any') }] : []),
   ];
   const activeMore: typeof active = [
-    ...(show !== 'all' ? [{ key: 'show', label: show === 'bounty' ? 'Bounties' : 'Hackathons', clear: () => setShow('all') }] : []),
+    ...(show !== 'all' ? [{ key: 'show', label: SHOW_LABEL[show], clear: () => setShow('all') }] : []),
     ...(kind !== 'all' ? [{ key: 'kind', label: kind === 'web3' ? 'Web3' : 'Web2', clear: () => setKind('all') }] : []),
+    ...(prize !== 'all' ? [{
+      key: 'prize',
+      label: prize === 'any' ? 'Amount stated' : least ? `${currencySymbol(prize)} ${least.toLocaleString('en-US')} ${prize} or more` : currencyLabel(prize),
+      clear: () => pickPrize('all'),
+    }] : []),
     ...[...topics].map((t) => ({ key: `topic:${t}`, label: CATEGORY_LABEL[t], clear: () => setTopics((v) => toggle(v, t)) })),
     ...[...stacks].map((t) => ({ key: `stack:${t}`, label: t, clear: () => setStacks((v) => toggle(v, t)) })),
     ...[...sources].map((t) => ({ key: `source:${t}`, label: SOURCE_LABEL[t], clear: () => setSources((v) => toggle(v, t)) })),
@@ -297,6 +331,7 @@ export function DiscoverPage() {
     setSources(new Set());
     setFormat('ALL');
     setWithin('any');
+    pickPrize('all');
     setHidden(null);
   };
 
@@ -313,7 +348,7 @@ export function DiscoverPage() {
     <>
       <PageHead
         title="Discover"
-        sub={`Open and upcoming hackathons from ${discover.data.sources.length} sites, plus Superteam Earn bounties. Adding one puts it in ${listName}.`}
+        sub={`Open hackathons, bounties and grants from ${discover.data.sources.length} sites. Adding one puts it in ${listName}.`}
       />
 
       {failed.length > 0 && <p className="form-error" role="status">{failed.map((s) => s.error).join(' ')} The other sources are shown.</p>}
@@ -354,13 +389,13 @@ export function DiscoverPage() {
       </div>
 
       <section className="panel discover-filters" id="discover-more" aria-label="More filters" hidden={!moreOpen}>
-        {all.some((h) => h.kind === 'bounty') && (
+        {all.some((h) => h.kind !== 'hackathon') && (
           <div className="filter-row">
             <span className="filter-label">Show</span>
-            <div className="segmented" role="group" aria-label="Hackathons or bounties">
-              {(['all', 'hackathon', 'bounty'] as Show[]).map((v) => (
+            <div className="segmented" role="group" aria-label="Hackathons, bounties or grants">
+              {(['all', 'hackathon', 'bounty', 'grant'] as Show[]).map((v) => (
                 <button type="button" key={v} className={show === v ? 'is-on' : ''} aria-pressed={show === v} onClick={() => setShow(v)}>
-                  {v === 'all' ? 'All' : v === 'hackathon' ? 'Hackathons' : 'Bounties'}{' '}
+                  {SHOW_LABEL[v]}{' '}
                   <b>{count((h) => v === 'all' || h.kind === v, 'show')}</b>
                 </button>
               ))}
@@ -377,6 +412,32 @@ export function DiscoverPage() {
                 <b>{count((h) => k === 'all' || h.categories.includes('web3') === (k === 'web3'), 'kind')}</b>
               </button>
             ))}
+          </div>
+        </div>
+
+        <div className="filter-row">
+          <span className="filter-label">Money</span>
+          <div className="prize-filter">
+            <div className="filter-chips" role="group" aria-label="Prize or grant money">
+              {(['any', ...currencies] as Prize[]).map((p) => (
+                <button type="button" key={p} className={prize === p ? 'is-on' : ''} aria-pressed={prize === p} onClick={() => pickPrize(prize === p ? 'all' : p)}>
+                  {p === 'any' ? 'Amount stated' : currencyLabel(p)} <b>{count((h) => pays(h, p, p === prize ? least : 0), 'prize')}</b>
+                </button>
+              ))}
+            </div>
+            {prize !== 'all' && prize !== 'any' && (
+              <label className="prize-min">
+                At least {currencySymbol(prize)}
+                <input
+                  id="discover-min-prize"
+                  inputMode="numeric"
+                  maxLength={15}
+                  value={minPrize && least.toLocaleString('en-US')}
+                  onChange={(e) => setMinPrize(e.target.value.replace(/\D/g, ''))}
+                  placeholder="Any amount"
+                />
+              </label>
+            )}
           </div>
         </div>
 
